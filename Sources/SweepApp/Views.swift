@@ -105,6 +105,7 @@ struct PillStat: View {
 struct MainView: View {
     @EnvironmentObject var state: AppState
     @State private var tool: Tool?
+    @ObservedObject private var updates = UpdateController.shared
     init(initialTool: Tool = .cleanUp) { _tool = State(initialValue: initialTool) }
 
     var body: some View {
@@ -151,6 +152,7 @@ struct MainView: View {
         }
         .tint(Theme.accent)
         .navigationTitle("")
+        .sheet(item: $updates.offer) { UpdateSheet(release: $0) }
         .onChange(of: state.archiveRequest) { _, source in
             if let source {
                 state.archive.select(source)
@@ -641,9 +643,10 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                UpdateSettings()
                 AppearanceSettings()
                 SmartSettings()
-                Toggle("Suggest cleanup for Rust and Node.js projects", isOn: $suggestProjects)
+                Toggle("Suggest cleanup for old project folders", isOn: $suggestProjects)
                     .toggleStyle(.switch).font(uiFont(13, .medium)).card()
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {

@@ -2,6 +2,12 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.1.0] - Unreleased
+
+- Sweep updates itself: it checks GitHub daily (or from Sweep › Check for Updates…), shows the release notes, and installs and relaunches with one click
+- Updates are verified with an Ed25519 signature before anything is installed
+- Copies running 1.0.0 need to download 1.1.0 by hand once; later versions arrive in the app
+
 ## [1.0.0] - 2026-12-13
 
 First public release.

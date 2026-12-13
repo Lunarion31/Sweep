@@ -17,6 +17,12 @@ struct SweepApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1125, height: 800)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    HotKey.action?()
+                    UpdateController.shared.check()
+                }
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") {
                     state.showSettings = true
@@ -38,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationDidFinishLaunching(_ notification: Notification) {
         HotKey.register()
+        Task { @MainActor in UpdateController.shared.checkInBackground() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             if !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) { HotKey.action?() }
         }

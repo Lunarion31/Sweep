@@ -17,5 +17,7 @@ swift test
 
 ## Releasing
 
+Releases are signed for the in-app updater with an Ed25519 key in `~/.config/sweep/update-key` (create one with `swift scripts/update-key.swift new` and put the printed public key in `Sources/SweepCore/Updater.swift`). Keep a backup of that file somewhere safe: without it, installed copies can't verify new versions.
+
 1. Bump `VERSION` and add a section to `CHANGELOG.md`.
 2. Commit, then run `scripts/release.sh`. It runs the tests, builds the DMG, tags the version and publishes the GitHub release.

@@ -30,6 +30,8 @@ See what's using your disk, clear what's safe, and never lose something you mean
 
 **If macOS says it can't verify Sweep:** Sweep isn't notarized by Apple yet. Click **Done**, then open **System Settings › Privacy & Security**, scroll down and click **Open Anyway** next to the Sweep message. You only need to do this once.
 
+**Updates:** Sweep checks GitHub once a day and offers new versions with their release notes. Choose **Install and Relaunch**, or use **Sweep › Check for Updates…** anytime. Every update is checked against Sweep's release signature before it's installed. You can turn off daily checks in Settings.
+
 **Optional:** give Sweep Full Disk Access in **System Settings › Privacy & Security** so it can measure protected folders such as iPhone backups.
 
 ### Build from source

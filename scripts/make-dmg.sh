@@ -14,4 +14,8 @@ rm -f "$DMG"
 hdiutil create -volname "Sweep $VERSION" -srcfolder "$STAGE" -fs HFS+ -format ULFO -ov "$DMG" >/dev/null
 codesign --force -s - "$DMG"
 (cd dist && shasum -a 256 "Sweep-$VERSION.dmg" | tee "Sweep-$VERSION.dmg.sha256")
+if [ -f "$HOME/.config/sweep/update-key" ]; then
+  swift scripts/update-key.swift sign "$DMG" > "$DMG.sig"
+  echo "Signed $DMG for the updater"
+fi
 echo "Made $(pwd)/$DMG"
