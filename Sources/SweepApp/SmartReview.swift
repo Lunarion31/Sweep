@@ -80,7 +80,19 @@ enum ReviewKey {
     /// Keys saved before the switch to OpenRouter were stored under this name.
     private static var legacy: [String: Any] { entry("NVIDIA") }
 
+    /// Read once per launch: each Keychain read can show an access prompt.
+    nonisolated(unsafe) private static var cached: String??
+    private static let lock = NSRecursiveLock()
+
     static func read() throws -> String? {
+        lock.lock(); defer { lock.unlock() }
+        if let cached { return cached }
+        let key = try readStored()
+        cached = .some(key)
+        return key
+    }
+
+    private static func readStored() throws -> String? {
         if let key = try read(query) { return key }
         guard let old = try read(legacy) else { return nil }
         try save(old)
@@ -108,9 +120,11 @@ enum ReviewKey {
             status = SecItemAdd(query.merging(value) { _, new in new } as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw ReviewError.keychain }
+        lock.lock(); cached = .some(key); lock.unlock()
     }
 
     static func remove() throws {
+        lock.lock(); cached = .some(nil); lock.unlock()
         SecItemDelete(legacy as CFDictionary)
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw ReviewError.keychain }

@@ -194,6 +194,10 @@ public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
     public let size: Int64
     public let source: String
     public var name: String { (originalPath as NSString).lastPathComponent }
+    public init(id: UUID, date: Date, originalPath: String, trashPath: String?, size: Int64, source: String) {
+        self.id = id; self.date = date; self.originalPath = originalPath
+        self.trashPath = trashPath; self.size = size; self.source = source
+    }
 }
 
 public enum History {
@@ -210,7 +214,7 @@ public enum History {
         try? enc.encode(Array(list.prefix(2000))).write(to: url, options: .atomic)
     }
 
-    static func add(_ entries: [HistoryEntry]) {
+    public static func add(_ entries: [HistoryEntry]) {
         guard !entries.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
         save(entries.reversed() + load())
@@ -227,6 +231,7 @@ public enum Remover {
         public var removed: [HistoryEntry] = []
         public var failed: [(path: String, reason: String)] = []
         public var freed: Int64 { removed.reduce(0) { $0 + $1.size } }
+        public init() {}
     }
 
     /// Moves items to the Trash and records them so they can be put back.

@@ -21,6 +21,8 @@ final class Uninstaller {
     var leftovers: [Leftover] = []
     var picked: Set<String> = []
     var finding = false
+    /// Name of an app macOS wouldn't let Sweep move.
+    var blocked: String?
     @ObservationIgnored private var sizing: Task<Void, Never>?
     @ObservationIgnored private var finder: Task<Void, Never>?
 
@@ -63,6 +65,7 @@ final class Uninstaller {
             rows.insert(Row(app: app, size: FS.size(of: URL(fileURLWithPath: path))), at: 0)
         }
         current = path
+        blocked = nil
         leftovers = []; picked = []
         finding = true
         finder?.cancel()
@@ -204,6 +207,17 @@ struct UninstallerView: View {
                             .buttonStyle(.sweep(size: .small))
                     }.padding(10).background(Theme.review.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
                 }
+                if let name = model.blocked {
+                    HStack(spacing: 10) {
+                        Image(systemName: "lock.fill").foregroundStyle(Theme.review)
+                        Text("macOS didn't let Sweep move \(name). Turn on Sweep under App Management, then try again. Nothing was removed.")
+                            .font(uiFont(12.5)).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Open Settings") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles")!)
+                        }.buttonStyle(.sweep(size: .small))
+                    }.padding(10).background(Theme.review.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                }
                 if let managed {
                     HStack(spacing: 10) {
                         Text("\(managed.launcher.name) manages this. Uninstall it there to keep the launcher in sync.").font(uiFont(12.5))
@@ -237,9 +251,12 @@ struct UninstallerView: View {
                     HoldButton(title: row == nil ? "Hold to move to Trash" : "Hold to uninstall", width: 280,
                                disabled: state.busy || model.finding || !running.isEmpty || (row == nil && picked.isEmpty),
                                completed: state.confirmed("Uninstaller")) {
-                        var items = picked.map { ($0.path, $0.size) }
-                        if let row { items.insert((row.app.path, row.size ?? 0), at: 0) }
-                        state.trash(items, source: "Uninstaller")
+                        let items = picked.map { ($0.path, $0.size) }
+                        if let row {
+                            state.uninstall(row.app, size: row.size ?? 0, related: items)
+                        } else {
+                            state.trash(items, source: "Uninstaller")
+                        }
                     }
                 }
             }.padding(.horizontal, 24).padding(.bottom, 18)

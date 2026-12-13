@@ -4,7 +4,9 @@ import SweepCore
 /// Smart Cleanup's state, kept on AppState so it survives switching tools.
 @Observable @MainActor
 final class SmartCleanup {
-    var items: [TriageItem] = []
+    var items: [TriageItem] = [] { didSet { regroup() } }
+    /// Items by verdict, rebuilt only when the list changes, not on every redraw.
+    private(set) var grouped: [(verdict: Verdict, items: [TriageItem], total: Int64)] = []
     var selected: Set<String> = []
     /// Folders or files to review; empty means the usual places in the home folder.
     var scope: [URL] = []
@@ -26,11 +28,15 @@ final class SmartCleanup {
         }
     }
 
-    func groups() -> [(Verdict, [TriageItem])] {
-        Verdict.allCases.compactMap { v in
+    private func regroup() {
+        grouped = Verdict.allCases.compactMap { v in
             let list = items.filter { $0.verdict == v }
-            return list.isEmpty ? nil : (v, list)
+            return list.isEmpty ? nil : (v, list, list.reduce(0) { $0 + $1.size })
         }
+    }
+
+    func toggle(_ path: String) {
+        if selected.contains(path) { selected.remove(path) } else { selected.insert(path) }
     }
 
     func scan(_ urls: [URL]? = nil) {
@@ -53,7 +59,8 @@ final class SmartCleanup {
                 for folder in Triage.pileFolders { found += Triage.items(in: Paths.h(folder), links: links) }
                 let piles = Triage.pileFolders.map { Paths.h($0).path + "/" }
                 let big = LargeFiles.find(minSize: 50_000_000, limit: 200)
-                    .filter { f in !piles.contains { f.path.hasPrefix($0) } && !f.path.contains("/Library/") }
+                    .filter { f in !piles.contains { f.path.hasPrefix($0) } && !f.path.contains("/Library/")
+                        && !f.path.contains("/.git/") && !f.path.contains("/node_modules/") }
                 found += big.map { TriageItem(path: $0.path, size: $0.size, isFolder: false, modified: $0.modified, opened: $0.opened) }
                 // Data left behind by apps you removed.
                 let orphans = AppLeftovers.orphans(installed: apps, isInstalled: { id in
@@ -131,12 +138,16 @@ final class SmartCleanup {
 
     private func merge(_ reviewed: [TriageItem]) {
         let byPath = Dictionary(uniqueKeysWithValues: reviewed.map { ($0.path, $0) })
-        for i in items.indices {
-            guard let r = byPath[items[i].path] else { continue }
-            // Follow the AI's verdict for selection, unless the user already changed it.
-            if r.verdict == .trash { selected.insert(r.path) } else if items[i].verdict == .trash { selected.remove(r.path) }
-            items[i] = r
+        var list = items
+        var picked = selected
+        for i in list.indices {
+            guard let r = byPath[list[i].path] else { continue }
+            // Follow the AI's verdict for selection.
+            if r.verdict == .trash { picked.insert(r.path) } else if list[i].verdict == .trash { picked.remove(r.path) }
+            list[i] = r
         }
+        selected = picked
+        items = list
     }
 
     func stop() { task?.cancel(); asking = false; scanning = false }
@@ -153,7 +164,7 @@ final class SmartCleanup {
 struct SmartCleanupView: View {
     @Environment(AppState.self) var state
     @AppStorage("triageNames") private var names = true
-    @State private var keySaved = (try? ReviewKey.read()) != nil
+    @State private var keySaved = false
     @State private var dropping = false
 
     private var model: SmartCleanup { state.smart }
@@ -221,9 +232,21 @@ struct SmartCleanupView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18, pinnedViews: []) {
-                    ForEach(model.groups(), id: \.0) { verdict, list in
-                        TriageSection(verdict: verdict, items: list)
+                let selected = model.selected
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(model.grouped, id: \.verdict) { group in
+                        let paths = group.items.map(\.path)
+                        let count = paths.reduce(0) { selected.contains($1) ? $0 + 1 : $0 }
+                        TriageHeader(verdict: group.verdict, count: group.items.count, total: group.total,
+                                     on: count == paths.count, mixed: count > 0 && count < paths.count) {
+                            if count == paths.count { model.selected.subtract(paths) } else { model.selected.formUnion(paths) }
+                        }
+                        ForEach(group.items) { item in
+                            TriageRow(item: item, color: group.verdict.color, on: selected.contains(item.path),
+                                      first: item.id == group.items.first?.id, last: item.id == group.items.last?.id,
+                                      toggle: model.toggle)
+                                .equatable()
+                        }
                     }
                 }.padding(.horizontal, 28).padding(.bottom, 110)
             }
@@ -233,9 +256,10 @@ struct SmartCleanupView: View {
 
     private var bar: some View {
         let picked = model.items.filter { model.selected.contains($0.path) }
+        let bytes = picked.reduce(0) { $0 + $1.size }
         return HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Counter(bytes: picked.reduce(0) { $0 + $1.size }, size: 21)
+                Counter(bytes: bytes, size: 21)
                 Text("\(picked.count) \(picked.count == 1 ? "item" : "items") selected").font(uiFont(12)).foregroundStyle(Theme.text2)
             }
             Spacer()
@@ -254,13 +278,9 @@ struct SmartCleanupView: View {
     }
 }
 
-private struct TriageSection: View {
-    @Environment(AppState.self) var state
-    let verdict: Verdict
-    let items: [TriageItem]
-
-    private var color: Color {
-        switch verdict {
+extension Verdict {
+    var color: Color {
+        switch self {
         case .trash: Theme.safe
         case .probably: Color(hex: 0x76BFFF)
         case .yours: Theme.accent
@@ -268,48 +288,60 @@ private struct TriageSection: View {
         case .belongs: Theme.color("apps")
         }
     }
+}
+
+private struct TriageHeader: View {
+    let verdict: Verdict
+    let count: Int
+    let total: Int64
+    let on: Bool
+    let mixed: Bool
+    let toggle: () -> Void
 
     var body: some View {
-        let model = state.smart
-        let paths = items.map(\.path)
-        let count = paths.filter(model.selected.contains).count
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Button {
-                    if count == paths.count { model.selected.subtract(paths) } else { model.selected.formUnion(paths) }
-                } label: {
-                    Check(on: count == paths.count, mixed: count > 0 && count < paths.count, color: color)
-                }.buttonStyle(.plain).accessibilityLabel("Select " + verdict.title)
-                Circle().fill(color).frame(width: 7, height: 7)
-                Text(verdict.title).font(uiFont(15, .semibold))
-                Text("\(items.count)").font(mono(11)).foregroundStyle(Theme.text3)
-                Spacer()
-                Text(FS.format(items.reduce(0) { $0 + $1.size })).font(mono(12)).foregroundStyle(Theme.text2)
-            }
-            VStack(spacing: 0) {
-                ForEach(items) { item in
-                    if item.id != items.first?.id { Divider().opacity(0.5) }
-                    TriageRow(item: item, color: color)
-                }
-            }.card(padding: 4)
-        }
+        HStack(spacing: 10) {
+            Button(action: toggle) { Check(on: on, mixed: mixed, color: verdict.color) }
+                .buttonStyle(.plain).accessibilityLabel("Select " + verdict.title)
+            Circle().fill(verdict.color).frame(width: 7, height: 7)
+            Text(verdict.title).font(uiFont(15, .semibold))
+            Text("\(count)").font(mono(11)).foregroundStyle(Theme.text3)
+            Spacer()
+            Text(FS.format(total)).font(mono(12)).foregroundStyle(Theme.text2)
+        }.padding(.top, 18).padding(.bottom, 8)
     }
 }
 
-private struct TriageRow: View {
-    @Environment(AppState.self) var state
+/// Icons are looked up once per path; scrolling would otherwise ask Launch Services again for every row.
+@MainActor private let iconCache: NSCache<NSString, NSImage> = {
+    let c = NSCache<NSString, NSImage>(); c.countLimit = 600; return c
+}()
+@MainActor private func cachedIcon(_ path: String) -> NSImage {
+    if let hit = iconCache.object(forKey: path as NSString) { return hit }
+    let icon = fileIcon(path)
+    iconCache.setObject(icon, forKey: path as NSString)
+    return icon
+}
+
+private struct TriageRow: View, Equatable {
     let item: TriageItem
     let color: Color
+    let on: Bool
+    let first: Bool
+    let last: Bool
+    let toggle: (String) -> Void
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.item == b.item && a.on == b.on && a.first == b.first && a.last == b.last
+    }
 
     var body: some View {
-        let model = state.smart
-        let on = model.selected.contains(item.path)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: first ? 16 : 0, bottomLeadingRadius: last ? 16 : 0,
+                                           bottomTrailingRadius: last ? 16 : 0, topTrailingRadius: first ? 16 : 0,
+                                           style: .continuous)
         HStack(spacing: 12) {
-            Button {
-                if on { model.selected.remove(item.path) } else { model.selected.insert(item.path) }
-            } label: { Check(on: on, color: color) }
+            Button { toggle(item.path) } label: { Check(on: on, color: color) }
                 .buttonStyle(.plain).accessibilityLabel("Select " + item.name)
-            Image(nsImage: fileIcon(item.path)).resizable().frame(width: 28, height: 28)
+            Image(nsImage: cachedIcon(item.path)).resizable().frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(item.name).font(uiFont(13, .medium)).lineLimit(1).truncationMode(.middle)
@@ -320,7 +352,7 @@ private struct TriageRow: View {
                     }
                     if item.reviewed {
                         Image(systemName: "sparkles").font(.system(size: 9)).foregroundStyle(Theme.accent)
-                            .help("Sorted by AI").accessibilityLabel("Sorted by AI")
+                            .accessibilityLabel("Sorted by AI")
                     }
                 }
                 Text(item.note).font(uiFont(11.5)).foregroundStyle(Theme.text2).lineLimit(2)
@@ -328,11 +360,14 @@ private struct TriageRow: View {
             Spacer(minLength: 8)
             Text(FS.format(item.size)).font(mono(12)).foregroundStyle(Theme.text2).fixedSize()
             Button("Show " + item.name + " in Finder", systemImage: "magnifyingglass") { reveal(item.path) }
-                .buttonStyle(.sweep(.icon, size: .small)).help("Show in Finder")
+                .buttonStyle(.sweep(.icon, size: .small)).help(shortPath(item.path))
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Theme.card, in: shape)
+        .overlay(alignment: .bottom) {
+            if !last { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 50) }
+        }
         .contentShape(Rectangle())
-        .help(shortPath(item.path))
         .contextMenu { PathMenu(path: item.path) }
     }
 }

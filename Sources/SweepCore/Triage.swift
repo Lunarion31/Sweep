@@ -162,6 +162,7 @@ public enum Triage {
     {"items": [{"item": 1, "verdict": "trash", "app": "Zoom", "note": "..."}]}
     Include every item number once. "app" is the app the item is for or comes from, or null.
     Each note is one plain sentence of at most 16 words: what it most likely is and why it fits the verdict.
+    Never refer to item numbers in notes; name the other file instead.
     Be cautious: when unsure between deleting and keeping, choose "yours". Never claim to see file contents,
     guarantee safety, give commands or links, or suggest deleting game files instead of uninstalling the game.
     """

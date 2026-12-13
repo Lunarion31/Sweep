@@ -2,6 +2,14 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.2.1] - 2026-12-13
+
+- Uninstalling moves the app first and only removes its files once the app is gone. If macOS blocks it, Sweep says so, links to App Management and removes nothing
+- An app's page closes once it's uninstalled
+- Smart Cleanup scrolls smoothly with hundreds of items, and skips files inside .git and node_modules
+- AI notes name the other file instead of saying "item 29"
+- Sweep reads your OpenRouter key from Keychain once per launch, so it asks for access far less often
+
 ## [1.2.0] - 2026-12-13
 
 - Smart Cleanup sorts Downloads, Desktop, big files and leftovers from removed apps into Looks like trash, You can probably delete, Your call, Looks important and Belongs to an app. Ask an AI to explain each item and say which app it's for

@@ -257,7 +257,45 @@ final class AppState {
         busy = true
         Task.detached(priority: .userInitiated) {
             let r = Remover.trash(items.map { (path: $0.0, size: $0.1) }, source: source)
-            await MainActor.run {
+            await self.finish(r, source: source)
+        }
+    }
+
+    /// Moves an app to the Trash, then its related files, but only once the app itself is gone,
+    /// so a blocked uninstall never leaves an app without its settings.
+    func uninstall(_ app: InstalledApp, size: Int64, related: [(String, Int64)]) {
+        guard !busy else { return }
+        busy = true
+        uninstaller.blocked = nil
+        Task.detached(priority: .userInitiated) {
+            var r = Remover.trash([(path: app.path, size: size)], source: "Uninstaller")
+            if r.removed.isEmpty, let entry = await Self.recycle(app.path, size: size) {
+                // Finder-backed recycling can succeed where a direct move is refused.
+                History.add([entry])
+                r = Remover.Result()
+                r.removed = [entry]
+            }
+            if r.removed.isEmpty {
+                await MainActor.run {
+                    self.busy = false
+                    self.uninstaller.blocked = app.name
+                }
+                return
+            }
+            let rest = Remover.trash(related.map { (path: $0.0, size: $0.1) }, source: "Uninstaller")
+            r.removed += rest.removed
+            r.failed += rest.failed
+            await self.finish(r, source: "Uninstaller")
+        }
+    }
+
+    @MainActor private static func recycle(_ path: String, size: Int64) async -> HistoryEntry? {
+        guard let moved = try? await NSWorkspace.shared.recycle([URL(fileURLWithPath: path)]),
+              let to = moved.values.first else { return nil }
+        return HistoryEntry(id: UUID(), date: Date(), originalPath: path, trashPath: to.path, size: size, source: "Uninstaller")
+    }
+
+    private func finish(_ r: Remover.Result, source: String) {
                 self.busy = false
                 if !r.removed.isEmpty && r.failed.isEmpty { self.confirm(source) }
                 self.animateMoveToTrash(r.removed, groupFor: self.groupForPath)
@@ -267,8 +305,6 @@ final class AppState {
                 var msg = "Moved \(FS.format(r.freed)) to the Trash"
                 if !r.failed.isEmpty { msg += " · \(r.failed.count) couldn’t be moved (in use or no permission)" }
                 self.banner = Banner(message: msg, entries: r.removed, isError: r.removed.isEmpty)
-            }
-        }
     }
 
     /// Drop removed paths (and anything inside them) from every list.
