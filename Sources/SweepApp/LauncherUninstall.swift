@@ -24,14 +24,10 @@ struct LauncherButton: View {
     @EnvironmentObject private var state: AppState
     let install: ManagedInstall
     var body: some View {
-        Button { state.uninstallInLauncher(install) } label: {
-            Label("Uninstall in \(install.launcher.name)", systemImage: "arrow.up.forward.app")
-                .font(uiFont(11.5, .medium)).lineLimit(1)
-                .padding(.horizontal, 9).padding(.vertical, 4)
-                .background(Theme.accent.opacity(0.16), in: Capsule())
-                .foregroundStyle(Theme.accent)
+        Button("Uninstall in \(install.launcher.name)", systemImage: "arrow.up.forward.app") {
+            state.uninstallInLauncher(install)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.sweep(size: .small))
         .help("\(install.launcher.name) manages \(install.title). \(install.steps)")
     }
 }

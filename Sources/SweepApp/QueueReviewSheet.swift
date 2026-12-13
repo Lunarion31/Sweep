@@ -72,7 +72,7 @@ struct QueueReviewSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .font(uiFont(12)).padding(22).frame(width: 620, height: 540).background(Theme.bg)
+        .font(uiFont(12)).padding(22).frame(width: 620, height: 540).background(Theme.bg).sweepControls()
         .task(id: targets) {
             let snapshot = targets
             guard !snapshot.isEmpty else { dismiss(); return }
@@ -114,12 +114,12 @@ struct QueueReviewSheet: View {
                     ProgressView().controlSize(.small)
                     Button("Stop") { asking = false }
                 } else if answer == nil {
-                    Button("Ask an AI") {
+                    Button("Ask an AI", systemImage: "sparkles") {
                         issue = nil
                         expanded = false
                         acknowledged = false
                         asking = true
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(.sweep(.primary))
                 }
             }
             if let answer {
@@ -180,7 +180,7 @@ struct QueueReviewSheet: View {
             } label: {
                 Label(shortPath(location.path), systemImage: "magnifyingglass")
                     .font(mono(11)).lineLimit(1).truncationMode(.middle)
-            }.buttonStyle(.plain).foregroundStyle(Theme.accent).help("Reveal in Finder · " + location.path)
+            }.buttonStyle(.sweep(.plain)).foregroundStyle(Theme.accent).help("Reveal in Finder · " + location.path)
         }.card(padding: 14)
     }
 }

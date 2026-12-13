@@ -94,7 +94,7 @@ struct CompressView: View {
                         Text(shortPath(source.deletingLastPathComponent().path))
                             .font(uiFont(12)).foregroundStyle(Theme.text2).lineLimit(1).truncationMode(.middle)
                     }
-                    GhostButton(title: job.source == nil ? "Choose file or folder" : "Change source", symbol: "folder") {
+                    Button(job.source == nil ? "Choose file or folder" : "Change source", systemImage: "folder") {
                         job.choose()
                     }.disabled(running)
                 }.padding(22).frame(maxWidth: .infinity)
@@ -132,7 +132,7 @@ struct CompressView: View {
                                 .lineLimit(1).truncationMode(.middle).help(job.directory?.path ?? "")
                         }
                         Spacer()
-                        GhostButton(title: "Choose folder…") { job.choose(destination: true) }
+                        Button("Choose folder…") { job.choose(destination: true) }
                             .disabled(job.source == nil || running)
                     }
                 }.card()
@@ -159,7 +159,7 @@ struct CompressView: View {
                                 .font(mono(12))
                         }
                         Spacer()
-                        GhostButton(title: "Show in Finder", symbol: "magnifyingglass") { reveal(result.url.path) }
+                        Button("Show in Finder", systemImage: "magnifyingglass") { reveal(result.url.path) }
                     }.card()
                 } else if SevenZip.executable == nil {
                     Text("To use compression, install 7-Zip with Homebrew and reopen Sweep.").foregroundStyle(Theme.review)
@@ -171,7 +171,7 @@ struct CompressView: View {
                             .foregroundStyle(Theme.text2).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button("Create archive") { job.start(state: state) }
-                            .buttonStyle(.borderedProminent).controlSize(.large)
+                            .buttonStyle(.sweep(.primary, size: .large))
                             .disabled(job.source == nil || state.busy)
                     }
                 }
@@ -227,7 +227,7 @@ struct MapArchiveStatus: View {
                     Text(source.lastPathComponent).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     if job.percent > 0 { Text("\(job.percent)%").font(mono(12)) }
-                    GhostButton(title: "Cancel") { task.cancel() }
+                    Button("Cancel") { task.cancel() }
                 } else {
                     if let result = job.result {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.safe)
@@ -237,16 +237,14 @@ struct MapArchiveStatus: View {
                         }
                         Spacer()
                         Text(FS.format(result.archiveBytes)).font(mono(12))
-                        GhostButton(title: "Show in Finder", symbol: "magnifyingglass") { reveal(result.url.path) }
+                        Button("Show in Finder", systemImage: "magnifyingglass") { reveal(result.url.path) }
                     } else if let issue = job.issue {
                         Image(systemName: "info.circle").foregroundStyle(Theme.review)
                         Text(issue).fixedSize(horizontal: false, vertical: true)
                         Spacer()
-                        GhostButton(title: "Options…") { state.archiveRequest = source }
+                        Button("Options…") { state.archiveRequest = source }
                     }
-                    Button { job.showMapStatus = false } label: {
-                        Image(systemName: "xmark").frame(width: 22, height: 22)
-                    }.buttonStyle(.plain).help("Dismiss")
+                    Button("Dismiss", systemImage: "xmark") { job.showMapStatus = false }.buttonStyle(.sweep(.icon, size: .small)).help("Dismiss")
                 }
             }.font(uiFont(13, .medium)).padding(.horizontal, 14).padding(.vertical, 9).glaze(14)
         }

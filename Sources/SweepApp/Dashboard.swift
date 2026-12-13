@@ -20,13 +20,8 @@ struct SelectionSummary: View {
       }
       Spacer()
       if smart && count > 0 && !state.busy {
-        Button {
-          reviewing = true
-        } label: {
-          Label("Review before Trash", systemImage: "sparkle.magnifyingglass")
-            .font(uiFont(13, .semibold)).padding(.horizontal, 18).frame(height: 40)
-            .background(Theme.accent.opacity(0.18), in: Capsule()).foregroundStyle(Theme.accent)
-        }.buttonStyle(.plain).disabled(state.scanning)
+        Button("Review before Trash", systemImage: "sparkle.magnifyingglass") { reviewing = true }
+          .buttonStyle(.sweep(.primary, size: .large)).disabled(state.scanning)
       } else {
         HoldButton(title: "Hold to move to Trash", disabled: state.scanning || count == 0 || state.busy,
                  completed: state.confirmed("Clean Up")) {

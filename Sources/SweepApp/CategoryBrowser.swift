@@ -39,7 +39,7 @@ struct CategoryBrowser: View {
                 Image(systemName: group.symbol).foregroundStyle(accent).font(.system(size: 18))
                 Text(group.name).font(uiFont(21, .semibold))
                 Spacer()
-                GhostButton(title: "Refresh", symbol: "arrow.clockwise") {
+                Button("Refresh", systemImage: "arrow.clockwise") {
                     cache.removeAll()
                     refreshedRoot = nil
                     if group.id == Breakdown.otherID {
@@ -71,11 +71,11 @@ struct CategoryBrowser: View {
                     Label("\(state.queue.items.count) queued", systemImage: "tray.full")
                     Text(FS.format(state.queue.total)).font(mono(12)).foregroundStyle(Theme.text2)
                     Spacer()
-                    Button("Review in Clean Up") { dismiss(); reviewQueue() }.buttonStyle(.borderedProminent)
+                    Button("Review in Clean Up") { dismiss(); reviewQueue() }.buttonStyle(.sweep(.primary))
                 }
             }
         }
-        .font(uiFont(12)).padding(22).frame(width: 640, height: 510)
+        .font(uiFont(12)).padding(22).frame(width: 640, height: 510).sweepControls()
         .background(Theme.bg).tint(accent)
         .onChange(of: stack) { search = "" }
         .task(id: generation) {
@@ -112,9 +112,9 @@ struct CategoryBrowser: View {
         }
         HStack(spacing: 8) {
             if let folder = stack.last {
-                Button { stack.removeLast() } label: { Image(systemName: "arrow.left") }
+                Button("Go back", systemImage: "arrow.left") { stack.removeLast() }.buttonStyle(.sweep(.icon, size: .small))
                     .help("Go back").keyboardShortcut("[", modifiers: .command)
-                Button(group.name) { stack.removeAll() }.buttonStyle(.plain).foregroundStyle(accent)
+                Button(group.name) { stack.removeAll() }.buttonStyle(.sweep(.plain)).foregroundStyle(accent)
                 Image(systemName: "chevron.right").foregroundStyle(Theme.text3)
                 Text(shortPath(folder.path)).lineLimit(1).truncationMode(.middle).help(folder.path)
             } else {
@@ -209,9 +209,8 @@ struct CategoryBrowser: View {
                         .foregroundStyle(Theme.text3).frame(width: 12)
                 }.contentShape(Rectangle())
             }.help(item.isDirectory ? "Explore " + item.path : "Show in Finder")
-            Button(action: reveal) {
-                Image(systemName: "magnifyingglass").frame(width: 24, height: 28).contentShape(Rectangle())
-            }.foregroundStyle(Theme.text2).help("Show in Finder").accessibilityLabel("Show " + item.name + " in Finder")
+            Button("Show " + item.name + " in Finder", systemImage: "magnifyingglass", action: reveal)
+                .buttonStyle(.sweep(.icon, size: .small)).help("Show in Finder")
         }
         .buttonStyle(.plain).padding(.horizontal, 12).padding(.vertical, 9)
         .contextMenu {

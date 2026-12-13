@@ -62,8 +62,8 @@ struct ArchivesView: View {
                 HStack {
                     TextField("Search archives", text: $query).textFieldStyle(.roundedBorder).frame(width: 180)
                     Spacer()
-                    Button { refresh = UUID() } label: { Image(systemName: "arrow.clockwise") }.help("Check archive locations")
-                    GhostButton(title: "New archive", symbol: "plus", action: compress)
+                    Button("Check archive locations", systemImage: "arrow.clockwise") { refresh = UUID() }.buttonStyle(.sweep(.icon)).help("Check archive locations")
+                    Button("New archive", systemImage: "plus", action: compress)
                 }
             }
             if let warning = state.archives.warning { Text(warning).foregroundStyle(Theme.review) }
@@ -71,7 +71,7 @@ struct ArchivesView: View {
                 VStack(spacing: 12) {
                     Image(systemName: "archivebox").font(.system(size: 36)).foregroundStyle(Theme.accent)
                     Text("No archives yet").font(uiFont(19, .semibold))
-                    GhostButton(title: "New archive", symbol: "doc.zipper", action: compress)
+                    Button("New archive", systemImage: "doc.zipper", action: compress)
                 }.frame(maxWidth: .infinity, minHeight: 240).card()
             } else if matches.isEmpty {
                 EmptyCard(symbol: "magnifyingglass", title: "No matching archives")
@@ -111,7 +111,7 @@ private struct ArchiveRow: View {
                     Tag(text: "Unavailable", color: Theme.review)
                         .help("The archive can’t be opened at its original location.")
                 } else {
-                    GhostButton(title: "Show in Finder", symbol: "magnifyingglass") { reveal(entry.archive.path) }
+                    Button("Show in Finder", systemImage: "magnifyingglass") { reveal(entry.archive.path) }
                         .disabled(available != true)
                 }
             }

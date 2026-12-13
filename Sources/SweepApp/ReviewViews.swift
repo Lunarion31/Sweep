@@ -62,7 +62,7 @@ struct SmartSettings: View {
                             input = ""
                             issue = nil
                         } catch { issue = error.localizedDescription }
-                    }.buttonStyle(.plain).foregroundStyle(Theme.danger)
+                    }.buttonStyle(.sweep(.plain)).foregroundStyle(Theme.danger)
                 }
             }
             if let issue { Text(issue).foregroundStyle(Theme.review) }
@@ -84,14 +84,8 @@ struct ReviewButton: View {
 
     var body: some View {
         if enabled {
-            Button {
-                showing = true
-            } label: {
-                Label("Review", systemImage: "sparkle.magnifyingglass")
-                    .font(uiFont(12, .medium)).foregroundStyle(Theme.accent)
-                    .frame(maxWidth: .infinity).padding(.vertical, 6)
-                    .background(Theme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
-            }.buttonStyle(.plain).accessibilityLabel("Review " + file.name)
+            Button("Review", systemImage: "sparkle.magnifyingglass") { showing = true }
+                .buttonStyle(.sweep(size: .small, fill: true)).accessibilityLabel("Review " + file.name)
                 .sheet(isPresented: $showing) {
                     ReviewSheet(file: file, duplicate: duplicate, context: FileContext(file: file, duplicate: duplicate))
                 }
@@ -148,7 +142,7 @@ private struct ReviewSheet: View {
                         } else if job != nil {
                             HStack { ProgressView().controlSize(.small); Text("Reviewing metadata…") }
                         } else {
-                            Button("Ask an AI", action: ask).buttonStyle(.borderedProminent)
+                            Button("Ask an AI", systemImage: "sparkles", action: ask).buttonStyle(.sweep(.primary))
                         }
                         if let issue { Text(issue).foregroundStyle(Theme.review) }
                     }
@@ -162,7 +156,7 @@ private struct ReviewSheet: View {
             }
         }
         .font(uiFont(13)).padding(22).frame(width: 480, height: cloud ? 490 : 330)
-        .background(Theme.bg).quickLookPreview($preview)
+        .background(Theme.bg).sweepControls().quickLookPreview($preview)
         .onDisappear { job?.cancel() }
     }
 

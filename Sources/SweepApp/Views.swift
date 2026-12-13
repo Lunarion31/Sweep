@@ -85,7 +85,7 @@ struct EmptyCard: View {
         VStack(spacing: 14) {
             Image(systemName: symbol).font(uiFont(28)).foregroundStyle(Theme.text2)
             if let title { Text(title).font(uiFont(14, .medium)) }
-            if let button { GhostButton(title: button, symbol: "magnifyingglass", action: action) }
+            if let button { Button(button, systemImage: "magnifyingglass", action: action) }
         }
         .frame(maxWidth: .infinity, minHeight: 220)
         .card()
@@ -151,6 +151,7 @@ struct MainView: View {
             .overlay(alignment:.top) { Toast().padding(.top,8) }
         }
         .tint(Theme.accent)
+        .sweepControls()
         .navigationTitle("")
         .sheet(item: $updates.offer) { UpdateSheet(release: $0) }
         .onChange(of: state.archiveRequest) { _, source in
@@ -183,12 +184,10 @@ struct Toast: View {
                 if let date = state.confirmed("Toast") {
                     HoldButton(title: "Deleted", permanent: true, width: 170, disabled: true, completed: date) {}
                 } else if !trashed.isEmpty {
-                    GhostButton(title: "Put Back", symbol: "arrow.uturn.backward") { state.putBack(trashed) }
+                    Button("Put Back", systemImage: "arrow.uturn.backward") { state.putBack(trashed) }
                     HoldButton(title: "Hold to delete forever", permanent: true, width: 170, disabled: state.busy) { state.purge(trashed, fromToast: true) }
                 }
-                Button { state.banner = nil } label: {
-                    Image(systemName: "xmark").font(uiFont(10, .bold)).foregroundStyle(Theme.text3)
-                }.buttonStyle(.plain)
+                Button("Close", systemImage: "xmark") { state.banner = nil }.buttonStyle(.sweep(.icon, size: .small))
             }
             .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 8)
             .glassCapsule()
@@ -217,7 +216,7 @@ struct StorageBreakdown: View {
                 Counter(bytes: state.disk.used, size: 30)
                 Text("of \(FS.format(state.disk.total)) used").font(uiFont(13)).foregroundStyle(Theme.text2)
                 Spacer()
-                GhostButton(title: state.measuring ? "Measuring" : "Rescan", symbol: "arrow.clockwise") {
+                Button(state.measuring ? "Measuring" : "Rescan", systemImage: "arrow.clockwise") {
                     state.measureBreakdown()
                     state.scan()
                 }
@@ -442,16 +441,15 @@ struct StorageView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
-                Button { if stack.count > 1 { stack.removeLast() } } label: {
-                    Image(systemName:"arrow.left").frame(width:32,height:32).glassCapsule(interactive:true)
-                }.buttonStyle(.plain).disabled(stack.count == 1).help("Enclosing folder")
+                Button("Enclosing folder", systemImage: "arrow.left") { if stack.count > 1 { stack.removeLast() } }
+                    .buttonStyle(.sweep(.icon)).disabled(stack.count == 1).help("Enclosing folder")
                 ScrollViewReader { reader in
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:8) {
                         ForEach(Array(stack.enumerated()),id: \.offset) { i,url in
                             if i > 0 { Image(systemName:"chevron.right").font(.caption2).foregroundStyle(Theme.text3) }
                             Button(i == 0 ? "Home" : url.lastPathComponent) { stack = Array(stack.prefix(i+1)) }
-                                .buttonStyle(.plain).font(uiFont(13,.medium)).foregroundStyle(i == stack.count-1 ? .white : Theme.text2)
+                                .buttonStyle(.sweep(.plain)).font(uiFont(13,.medium)).foregroundStyle(i == stack.count-1 ? .white : Theme.text2)
                                 .id(i)
                         }
                     }
@@ -459,7 +457,7 @@ struct StorageView: View {
                 }
                 if entries.contains(where: { $0.size < 0 }) { ProgressView().controlSize(.small) }
                 Counter(bytes:entries.reduce(0) { $0 + max(0,$1.size) },size:19).fixedSize()
-                GhostButton(title:"Rescan",symbol:"arrow.clockwise") { cache.removeAll(); load() }
+                Button("Rescan", systemImage: "arrow.clockwise") { cache.removeAll(); load() }
                     .disabled(entries.contains(where: { $0.size < 0 }) || state.busy)
             }
             MapArchiveStatus(job: state.archive)
@@ -596,7 +594,7 @@ struct TimelineRow: View {
                     Text(batch.date.formatted(date:.omitted,time:.shortened)).font(mono(11)).foregroundStyle(Theme.text2)
                     Spacer()
                     if batch.entries.count > 1 {
-                    GhostButton(title: "Restore session", symbol: "arrow.uturn.backward") {
+                    Button("Restore session", systemImage: "arrow.uturn.backward") {
                         state.putBack(batch.entries.filter { $0.trashPath != nil })
                     }
                     .disabled(state.busy || batch.entries.allSatisfy { $0.trashPath == nil })
@@ -611,16 +609,14 @@ struct TimelineRow: View {
                                 .lineLimit(1).truncationMode(.middle)
                             Spacer()
                             Text(FS.format(e.size)).font(mono(11)).foregroundStyle(Theme.text2)
-                            Button { state.putBack([e]) } label: {
-                                Label("Restore",systemImage:"arrow.uturn.backward").font(uiFont(11,.medium)).foregroundStyle(Theme.accent)
-                            }
-                            .buttonStyle(.plain).help("Put back").disabled(e.trashPath == nil || state.busy)
+                            Button("Restore", systemImage: "arrow.uturn.backward") { state.putBack([e]) }
+                                .buttonStyle(.sweep(size: .small)).help("Put back").disabled(e.trashPath == nil || state.busy)
                         }
                         .padding(.vertical, 5)
                     }
                     if batch.entries.count > 4 {
                         Button(expanded ? "Show less" : "+ \(batch.entries.count - 4) more") { withAnimation(.snappy) { expanded.toggle() } }
-                            .buttonStyle(.plain).font(mono(10.5)).foregroundStyle(Theme.text2)
+                            .buttonStyle(.sweep(.plain)).font(mono(10.5)).foregroundStyle(Theme.text2)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
                     }
                 }
@@ -653,10 +649,10 @@ struct SettingsView: View {
                         Text("Full Disk Access").font(uiFont(13.5, .semibold))
                         Tag(text: fda ? "Granted" : "Not granted", color: fda ? Theme.safe : Theme.review)
                         Spacer()
-                        GhostButton(title: "Open Privacy Settings", symbol: "lock") {
+                        Button("Open Privacy Settings", systemImage: "lock") {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
                         }
-                        GhostButton(title: "Check again") { fda = Permissions.hasFullDiskAccess }
+                        Button("Check again") { fda = Permissions.hasFullDiskAccess }
                     }
                 }
                 .card()
@@ -665,7 +661,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Never Touch").font(uiFont(13.5, .semibold))
                         Spacer()
-                        GhostButton(title: "Add…", symbol: "plus") {
+                        Button("Add…", systemImage: "plus") {
                             let panel = NSOpenPanel()
                             panel.canChooseDirectories = true
                             panel.canChooseFiles = true
@@ -677,7 +673,7 @@ struct SettingsView: View {
                         HStack {
                             Text(shortPath(p)).font(mono(11.5)).lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            Button("Remove") { state.allowAgain(p) }.buttonStyle(.plain).font(uiFont(11.5)).foregroundStyle(Theme.text2)
+                            Button("Remove") { state.allowAgain(p) }.buttonStyle(.sweep(.plain, size: .small)).foregroundStyle(Theme.text2)
                         }
                         .padding(.vertical, 3)
                     }
@@ -724,16 +720,15 @@ struct MenuPanel: View {
                     openWindow(id:"main")
                 } label: {
                     HStack {
-                        Text("Open Sweep").font(uiFont(12,.semibold))
+                        Text("Open Sweep")
                         Spacer()
-                        Text("⌥⌘S").font(mono(10)).foregroundStyle(.white.opacity(0.65))
-                    }.padding(.horizontal,12).frame(height:32)
-                    .background(.white.opacity(0.14),in:RoundedRectangle(cornerRadius:16))
-                    .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(.white.opacity(0.17)))
-                }.buttonStyle(.plain).keyboardShortcut("s",modifiers:[.command,.option])
+                        Text("⌥⌘S").font(mono(10)).opacity(0.65)
+                    }
+                }.buttonStyle(.sweep(.primary, fill: true)).keyboardShortcut("s",modifiers:[.command,.option])
             }
             .padding(15).frame(width:188)
             .glaze(19,pane:true)
+            .sweepControls()
             .padding(7)
             .background(GlazeBackdrop())
             VStack(alignment:.leading,spacing:10) {
@@ -753,7 +748,7 @@ struct MenuPanel: View {
                 Spacer(minLength:0)
                 HStack {
                     Spacer()
-                    GhostButton(title:"Quit Sweep",symbol:"power") { NSApp.terminate(nil) }
+                    Button("Quit Sweep", systemImage: "power") { NSApp.terminate(nil) }
                 }
             }.padding(.horizontal,16).padding(.vertical,17)
             .frame(width:229).background(Color(hex:0x09090B))

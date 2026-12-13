@@ -335,10 +335,11 @@ struct HoldFace: View {
     return nil
   }
   var body: some View {
-    let height = min(52, max(38, width * 52 / 334))
-    let outline = RoundedRectangle(cornerRadius: height * 0.26, style: .continuous)
+    // Same height, shape, surface and type as a large Sweep button; only the fill animation differs.
+    let height = SweepSize.large.height
+    let outline = Capsule(style: .continuous)
     ZStack {
-      Color(hex: 0x1A1A1E)
+      ButtonSurface(role: .secondary)
       Canvas { context, size in
         let count = max(10, Int((size.width / 18.55).rounded()))
         let stride = (size.width + 2) / CGFloat(count)
@@ -385,7 +386,7 @@ struct HoldFace: View {
         if completion != nil {
           Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold))
         }
-        Text(message).font(.system(size: width >= 280 ? 14 : 12.5, weight: .regular))
+        Text(message).font(SweepSize.large.font)
           .monospacedDigit()
           .lineLimit(1).minimumScaleFactor(0.88)
       }
@@ -394,8 +395,6 @@ struct HoldFace: View {
     }
     .frame(width: width, height: height)
     .clipShape(outline)
-    .overlay(outline.strokeBorder(.white.opacity(0.035)))
-    .shadow(color: .black.opacity(0.28), radius: 2, y: 1)
     .scaleEffect(!reducedMotion && progress > 0 && completion == nil ? 0.98 : 1)
     .animation(.spring(duration: 0.18, bounce: 0.12), value: phase == .idle || completion != nil)
   }
@@ -428,8 +427,8 @@ struct HoldButton: View {
         title: title, permanent: permanent, duration: duration, width: width,
         phase: phase(tick.date), reducedMotion: reducedMotion)
     }
-    .opacity(disabled && !submitted && completed == nil ? 0.45 : 1)
-    .contentShape(RoundedRectangle(cornerRadius: 12))
+    .opacity(disabled && !submitted && completed == nil ? ButtonTokens.disabledOpacity : 1)
+    .contentShape(Capsule(style: .continuous))
     .onLongPressGesture(
       minimumDuration: duration, maximumDistance: 40,
       pressing: { pressing in
@@ -456,25 +455,6 @@ struct HoldButton: View {
   }
 }
 
-struct GhostButton: View {
-    let title: String
-    var symbol: String? = nil
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let symbol { Image(systemName: symbol).font(uiFont(11)) }
-                Text(title).font(uiFont(12, .medium))
-            }
-            .padding(.horizontal, 11).padding(.vertical, 6)
-            .foregroundStyle(.white.opacity(0.85))
-            .glassCapsule(interactive: true)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 /// A big number that rolls when it changes.
 struct Counter: View {
     let bytes: Int64
@@ -493,12 +473,6 @@ struct Counter: View {
 // MARK: - Liquid Glass (macOS 26+), with a solid fallback
 
 extension View {
-    @ViewBuilder func glassCapsule(tint: Color? = nil, interactive: Bool = false) -> some View {
-        if #available(macOS 26.0, *) {
-            self.glassEffect(interactive ? Glass.regular.tint(tint).interactive() : Glass.regular.tint(tint), in: Capsule())
-        } else {
-            self.background(Color(hex: 0x1A1A1F).opacity(0.92), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.1)))
-        }
-    }
+    /// A glass capsule container (such as the toast), drawn like a secondary button's surface.
+    func glassCapsule() -> some View { background { ButtonSurface(role: .secondary) } }
 }

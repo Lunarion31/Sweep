@@ -104,11 +104,11 @@ struct UpdateSheet: View {
                     Text(step).foregroundStyle(Theme.text2)
                 } else {
                     Button("Install and Relaunch") { updates.install(release) }
-                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                        .buttonStyle(.sweep(.primary)).keyboardShortcut(.defaultAction)
                 }
             }
         }
-        .font(uiFont(13)).padding(22).frame(width: 520).background(Theme.bg)
+        .font(uiFont(13)).padding(22).frame(width: 520).background(Theme.bg).sweepControls()
         .interactiveDismissDisabled(updates.busy)
     }
 }
@@ -128,7 +128,7 @@ struct UpdateSettings: View {
                 case .failed(let m): Text(m).foregroundStyle(Theme.review).lineLimit(1).help(m)
                 default: EmptyView()
                 }
-                GhostButton(title: "Check now", symbol: "arrow.down.circle") { updates.check() }.disabled(updates.busy)
+                Button("Check now", systemImage: "arrow.down.circle") { updates.check() }.disabled(updates.busy)
             }
             Toggle("Check GitHub for updates daily", isOn: $updates.automatic).toggleStyle(.switch)
         }.font(uiFont(12.5)).card()

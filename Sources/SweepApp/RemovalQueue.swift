@@ -47,11 +47,11 @@ struct QueuedItems: View {
                 Text(FS.format(state.queue.total)).font(mono(12)).foregroundStyle(Theme.text2)
                 Spacer()
                 Button("Clear queue") { state.queue = RemovalQueue() }
-                    .buttonStyle(.plain).foregroundStyle(Theme.accent)
+                    .buttonStyle(.sweep(.plain)).foregroundStyle(Theme.accent)
                     .help("Clear the queue without changing the checked items below")
                 if !state.selected.isEmpty && !state.scanning {
                     Button("Deselect scanned items") { state.selected.removeAll() }
-                        .buttonStyle(.plain).foregroundStyle(Theme.text2)
+                        .buttonStyle(.sweep(.plain)).foregroundStyle(Theme.text2)
                 }
             }
             Text("Moving a folder to the Trash moves everything inside it, including game saves and settings.")
@@ -68,13 +68,12 @@ struct QueuedItems: View {
                     }.help(item.path)
                     Spacer()
                     Text(FS.format(item.size)).font(mono(12))
-                    Button {
+                    Button("Show in Finder", systemImage: "magnifyingglass") {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
-                    } label: { Image(systemName: "magnifyingglass") }.help("Show in Finder")
-                    Button { state.queue.remove(item.path) } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.text2)
-                    }.help("Remove from queue").accessibilityLabel("Remove " + item.name + " from queue")
-                }.buttonStyle(.plain)
+                    }.help("Show in Finder")
+                    Button("Remove " + item.name + " from queue", systemImage: "xmark") { state.queue.remove(item.path) }
+                        .help("Remove from queue")
+                }.buttonStyle(.sweep(.icon, size: .small))
             }
         }.font(uiFont(12)).card().disabled(state.busy)
     }

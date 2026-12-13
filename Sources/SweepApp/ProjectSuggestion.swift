@@ -39,12 +39,9 @@ struct ProjectSuggestion: View {
                     Image(systemName: "hammer.fill").foregroundStyle(Theme.accent)
                     Text(message(items)).font(uiFont(12.5, .medium)).lineLimit(2)
                     Spacer(minLength: 4)
-                    GhostButton(title: "Review") { review = ProjectReview(items: items) }
-                    Button {
-                        state.dismissedProjects.formUnion(items.map(\.path))
-                    } label: {
-                        Image(systemName: "xmark").frame(width: 24, height: 24)
-                    }.buttonStyle(.plain).help("Dismiss until the next cleanup scan")
+                    Button("Review") { review = ProjectReview(items: items) }
+                    Button("Dismiss", systemImage: "xmark") { state.dismissedProjects.formUnion(items.map(\.path)) }
+                        .buttonStyle(.sweep(.icon, size: .small)).help("Dismiss until the next cleanup scan")
                 }
                 .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 8)
                 .frame(maxWidth: 610).glaze(20)
@@ -121,7 +118,8 @@ struct ProjectReviewSheet: View {
                                     Text(FS.format(item.size)).font(mono(12))
                                 }.contentShape(Rectangle())
                             }.accessibilityValue(picked.contains(item.path) ? "Selected" : "Not selected")
-                            Button { reveal(item.path) } label: { Image(systemName: "magnifyingglass") }
+                            Button("Show in Finder", systemImage: "magnifyingglass") { reveal(item.path) }
+                                .buttonStyle(.sweep(.icon, size: .small))
                                 .help("Show in Finder")
                         }.buttonStyle(.plain).card(padding: 12).help(item.path)
                     }
@@ -138,10 +136,10 @@ struct ProjectReviewSheet: View {
                     }
                     dismiss()
                     onQueued()
-                }.buttonStyle(.borderedProminent).disabled(chosen.isEmpty || state.busy)
+                }.buttonStyle(.sweep(.primary)).disabled(chosen.isEmpty || state.busy)
             }
         }
         .font(uiFont(13)).padding(22).frame(width: 536, height: min(445, 222 + CGFloat(items.count) * 69))
-        .background(Theme.bg)
+        .background(Theme.bg).sweepControls()
     }
 }

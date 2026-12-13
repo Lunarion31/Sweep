@@ -37,7 +37,7 @@ struct AppearanceSettings: View {
           .font(uiFont(14, .semibold))
         Spacer()
         Button("Reset") { amount = GlassOpacity.standard }
-          .buttonStyle(.plain).foregroundStyle(Theme.accent)
+          .buttonStyle(.sweep(.plain)).foregroundStyle(Theme.accent)
           .disabled(amount == GlassOpacity.standard)
       }
       if opaque {

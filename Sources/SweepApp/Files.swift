@@ -115,11 +115,8 @@ struct ScanStart: View {
       Text(detail).font(uiFont(13)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
         .frame(maxWidth: 380)
       if let action {
-        Button(action: action) {
-          Label("Start scan", systemImage: "magnifyingglass").font(uiFont(13, .semibold))
-            .padding(.horizontal, 20).padding(.vertical, 10).background(color, in: Capsule())
-            .foregroundStyle(Theme.bg)
-        }.buttonStyle(.plain).padding(.top, 6)
+        Button("Start scan", systemImage: "magnifyingglass", action: action)
+          .buttonStyle(.sweep(.primary, size: .large)).padding(.top, 6)
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.bottom, 50)
   }
@@ -178,12 +175,9 @@ struct LargeFilesView: View {
           Picker("Sort by", selection: $order) {
             ForEach(["Size", "Name", "Last opened", "Modified"], id: \.self) { Text($0) }
           }.labelsHidden().frame(width: 124)
-          Button {
-            reversed.toggle()
-          } label: {
-            Image(systemName: reversed ? "arrow.up" : "arrow.down")
-          }.help("Reverse order")
-          GhostButton(title: "Rescan", symbol: "arrow.clockwise", action: state.scanLarge).disabled(
+          Button("Reverse order", systemImage: reversed ? "arrow.up" : "arrow.down") { reversed.toggle() }
+            .buttonStyle(.sweep(.icon)).help("Reverse order")
+          Button("Rescan", systemImage: "arrow.clockwise", action: state.scanLarge).disabled(
             state.busy)
         }.padding(.horizontal, 28)
         ScrollView {
@@ -273,7 +267,7 @@ struct DuplicatesView: View {
           Text("in extra copies · \(groups.count) groups").font(uiFont(12)).foregroundStyle(
             Theme.text2)
           Spacer()
-          GhostButton(title: "Rescan", symbol: "arrow.clockwise", action: state.scanDuplicates)
+          Button("Rescan", systemImage: "arrow.clockwise", action: state.scanDuplicates)
             .disabled(state.busy)
         }.padding(.horizontal, 28)
         ScrollView {
@@ -339,19 +333,10 @@ struct DuplicateCard: View {
               Text("Modified " + relative(file.modified)).font(uiFont(11)).foregroundStyle(
                 Theme.text2)
               ReviewButton(file: file, duplicate: true)
-              Button {
+              Button(trash ? "Move to Trash" : "Keep", systemImage: trash ? "trash" : "checkmark.circle.fill") {
                 state.toggleDuplicate(file.path, in: group)
-              } label: {
-                Label(
-                  trash ? "Move to Trash" : "Keep",
-                  systemImage: trash ? "trash" : "checkmark.circle.fill"
-                )
-                .font(uiFont(12, .medium)).frame(maxWidth: .infinity).padding(.vertical, 7)
-                .foregroundStyle(trash ? Theme.danger : Theme.safe)
-                .background(
-                  (trash ? Theme.danger : Theme.safe).opacity(0.1),
-                  in: RoundedRectangle(cornerRadius: 8))
-              }.buttonStyle(.plain).disabled(!trash && kept == 1)
+              }.buttonStyle(.sweep(trash ? .destructive : .secondary, size: .small, selected: !trash, fill: true))
+                .disabled(!trash && kept == 1)
                 .help(
                   trash
                     ? "Click to keep this file"
