@@ -1,45 +1,129 @@
+<div align="center">
+
 # Sweep
 
-A free Mac cleaner and system monitor: a menu bar app, a main window and a `sweep` command-line tool.
+**A free, native Mac cleaner and storage monitor.**<br>
+See what's using your disk, clear what's safe, and never lose something you meant to keep.
 
-## Build
-    ./build.sh        # makes Sweep.app (needs Xcode / Swift 5.9+, macOS 14+)
+![Sweep's Clean Up screen](Previews/Cleanup.png)
 
-Drag `Sweep.app` to /Applications. Open it from anywhere with ⌥⌘S.
+</div>
 
-## What it does
-- **Storage breakdown** — Click a category under the disk bar to explore its largest folders. Filter by name, open folders, or use the magnifying glass to reveal an item in Finder. Check items to queue them across categories for this session. Review the queue in Clean Up before holding to move both queued and checked scan items to Trash. Choose **Deselect scanned items** to move only queued items. The **System & other** overview shows APFS volumes and snapshot counts. Browse folders to explore unclassified home files, shared libraries, local tools and temporary data. Volume totals and allocated folder sizes are estimates with different accounting rules. Some storage can’t be attributed to individual files.
-- **Compress** — Drop a file or folder onto Compress, or right-click an item and choose **Compress with 7-Zip**. Sweep uses the local 7-Zip executable (install with `brew install sevenzip` if missing) with 7z, solid LZMA2 and level 9. Use **Path inside archive → Start at…** to include parent folders. For example, choose `foo/bar/zip` as the source and select `bar/zip` to keep that structure without including `foo` or other items in `bar`. Choose a destination outside the project, then select **Compress & verify**. Sweep tests the archive before publishing it and never replaces an existing archive. It keeps the original and reports the sizes of both copies on disk. Stop edits first. An integrity test checks the archive itself and does not guarantee a complete project backup. Extract and check the project before discarding any original. Links can depend on external files, and macOS metadata such as extended attributes and resource forks may not survive.
-- **Archives** — Search the local history of verified compression jobs, inspect the original and internal paths, compare on-disk sizes at creation, or reveal an archive in Finder. The history begins with this feature. Sweep stores the index in `~/Library/Application Support/Sweep/archives.json`. An unavailable archive stays in the history.
-- **Clean Up**: app caches, logs, Xcode DerivedData, simulator caches, package manager caches (Homebrew/npm/pip/Yarn/Cargo/…), editor & AI app caches (only for apps that are closed). Review-only: device support files, Xcode archives, iPhone backups, installers in Downloads, old `node_modules` and Rust `target` folders, local AI models. Only "Safe" items are ticked.
-- **Project cleanup** — Clean Up suggests generated project folders when the folder modification date is over 30 days old. A folder counts only when its project file is beside it (or, for Python and CMake, a marker inside it): `node_modules`, Rust and Maven/sbt `target`, Gradle `build`/`.gradle`, `.next`/`.nuxt`/`.svelte-kit`/`.angular`/`.turbo`/`.parcel-cache`, Python virtual environments and `.tox`/`.nox`, SwiftPM `.build`, CocoaPods `Pods`, Unity `Library`, Unreal `Intermediate`/`DerivedDataCache`, Godot `.godot`, Flutter `.dart_tool`/`build`, Elixir `_build`/`deps`, Haskell `.stack-work`/`dist-newstyle`, Zig caches, PHP `vendor`, .NET `bin`/`obj`, Terraform `.terraform` and CMake build folders. Opening a project in Storage Map or the category browser also shows recent folders. Choose **Review** to inspect sizes and queue specific folders. Dismiss the suggestion until the next cleanup scan or turn suggestions off in Settings.
-- **Large Files**: browse up to 500 files of 100 MB or more, outside Library and Trash. Click a preview for Quick Look. Select files with the checkbox or filename.
-- **Duplicates**: expand a matching group to compare copies and their locations. The oldest copy is kept by default. To change it, mark another copy to keep first.
-- **Storage Map**: a proportional treemap and size-ranked list. Click a folder to drill down, use the breadcrumb to go back, or click Other items to find smaller entries in the list. Right-click a file or folder tile or list row and choose **Compress** to create a verified .7z beside it. **Compression options…** opens the full tool.
-- **Recently Removed**: restore one item or a session while the files are still in Trash. Holding the permanent deletion button removes all listed Sweep items with a recorded Trash location.
-- **Never Touch**: right-click → "Never Touch This", or manage it in Settings. Sweep also blocks removal of a folder containing an excluded path.
-- **Menu bar**: free space, "ready to free", memory and CPU.
+## Highlights
 
-Safety: works only inside your home folder, never on Desktop/Documents/Library and similar folders themselves, and nothing is deleted outright.
+- **Nothing is deleted outright.** Everything goes to the Trash, and you can put it back from Recently Removed.
+- **Hold to confirm.** Removal needs a deliberate press and hold, not a stray click.<br><img src="Previews/Hold.gif" width="382" alt="Hold to move to Trash">
+- **Works only inside your home folder.** Key folders like Documents, Desktop and Library are protected, and the Never Touch list keeps anything else safe.
+- **Knows your tools.** Sweep recognizes build folders from about 20 ecosystems and games installed by launchers like Steam.
+- **Native and fast.** Built with SwiftUI. There's a menu bar app, a main window, a `sweep` CLI and a global ⌥⌘S shortcut.
+
+## Install
+
+Requires macOS 14 or later and Xcode (Swift 5.9 or later).
+
+```bash
+git clone https://github.com/Lunarion31/Sweep.git
+cd Sweep
+./build.sh
+```
+
+Then drag `Sweep.app` into Applications.
+
+## Features
+
+### Clean Up
+Clean Up finds caches, logs, Xcode DerivedData, simulator caches and package manager caches (Homebrew, npm, pip, Yarn, Cargo). Only items marked **Safe** are ticked by default. The caches of apps that are running are skipped.
+
+These are listed for review but never ticked:
+- device support files and Xcode archives
+- iPhone backups
+- installers in Downloads
+- local AI models
+- old project folders
+
+### Project folders
+Sweep suggests generated folders that haven't changed in 30 days. A folder counts only when its project file is beside it, so a random folder named `build` is left alone.
+
+| Ecosystem | Folders |
+|---|---|
+| Node.js | `node_modules`, `bower_components` |
+| Web frameworks | `.next`, `.nuxt`, `.svelte-kit`, `.angular`, `.turbo`, `.parcel-cache` |
+| Rust | `target` |
+| Python | virtual environments, `.tox`, `.nox` |
+| Java & Kotlin | Maven and sbt `target`; Gradle `build` and `.gradle` |
+| Swift | SwiftPM `.build`, CocoaPods `Pods` |
+| Game engines | Unity `Library`, Unreal `Intermediate` and `DerivedDataCache`, Godot `.godot` |
+| Other | Flutter, Elixir, Haskell, Zig, PHP `vendor`, .NET `bin`/`obj`, Terraform, CMake |
+
+### Games and launchers
+Sweep recognizes installs managed by Steam, CrossOver, Obelisk, Prism Launcher, Heroic and Whisky. Instead of only offering to delete the folder, Sweep offers **Uninstall in Steam** (or the matching app), so the launcher's library stays in sync. For Steam games, the button opens Steam's own uninstall dialog for that game.
+
+### Storage Map
+The Storage Map shows a treemap of your home folder with a size-ranked list. Click a folder to drill in, and right-click to reveal it, compress it or add it to Never Touch.
+
+![Storage Map](Previews/Map.png)
+
+### Large Files and Duplicates
+**Large Files** lists files of 100 MB or more, along with when you last opened each one, with Quick Look previews.
+
+**Duplicates** finds byte-for-byte identical files. The oldest copy is kept by default, and you can't mark every copy in a group.
+
+| Large Files | Duplicates |
+|---|---|
+| ![Large Files](Previews/Large.png) | ![Duplicates](Previews/Duplicates.png) |
+
+### Compress and Archives
+Drop a file or folder onto Compress to create a verified `.7z` with solid LZMA2 at level 9. This requires 7-Zip:
+
+```bash
+brew install sevenzip
+```
+
+Each archive is integrity-tested before it's saved. Sweep never overwrites an existing archive, and the original stays where it is. **Archives** keeps a searchable history of every compression job.
+
+### Recently Removed
+Recently Removed shows a timeline of everything Sweep moved to the Trash. Restore a single item or a whole session. Hold the delete button to remove Sweep's items from the Trash for good.
+
+![Recently Removed](Previews/History.png)
+
+### Menu bar
+The menu bar app shows free space, how much is ready to clear, and memory and CPU use at a glance.
+
+<img src="Previews/Menu.png" width="431" alt="Menu bar panel">
 
 ## Smart Removals
 
-Open Settings (⌘,) to manage Smart Removals. Click **Review** in Large Files or an expanded duplicate group for an offline hint based on file type and location. Use Quick Look or Show in Finder to verify the file yourself. Reviews never change your selections.
+Turn on Smart Removals in Settings (⌘,) to check the selection before it goes to the Trash. **Review before Trash** looks at names and locations on your Mac for likely game saves, launcher data, backups and app settings. Use **Keep** to drop an item from the selection.
 
-With Smart Removals on, **Review before Trash** checks the entire Clean Up selection, including manually queued folders and checked scan results. It checks names and locations locally for possible game saves, launcher data, backups and other risks. It stops at a likely save or 50,000 entries per folder. It cannot inspect archives, detect every save or verify cloud backups. Use **Keep** to deselect an item. Check the warnings before holding to move the rest to Trash.
+**Ask NVIDIA** is optional and off by default. It sends a second-opinion request to [Nemotron 3 Ultra](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b) using your own API key, which is stored in your login Keychain.
 
-**Ask NVIDIA** is off by default. Turn it on and save a [Nemotron 3 Ultra API key](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b) in the macOS login Keychain. Remove the saved key in Settings at any time. Disabling the feature retains the key.
+The request includes each item's category, size, type and local warnings. File names are included only if you opt in for that request. File contents and full paths are never sent, and you can preview exactly what will be sent first.
 
-Each click on **Ask NVIDIA** sends the displayed metadata to NVIDIA. Queue requests include numbered items, categories, sizes, file or folder type, and local risk labels. Individual file reviews also include approximate ages and duplicate status. The filename is optional for each request and can contain personal information. Sweep sends no file contents or full paths. The model can misidentify files. Verify backups and app dependencies before removing anything.
+## Command line
 
-## CLI
-    ln -s "/Applications/Sweep.app/Contents/Resources/sweep" /usr/local/bin/sweep
-    sweep scan                 # read-only
-    sweep clean --dry-run
-    sweep clean                # safe categories only, asks first
-    sweep clean node-modules   # review categories only when named
-    sweep putback last
+To use the CLI, link it into your path:
 
-## Interface previews
+```bash
+ln -s /Applications/Sweep.app/Contents/Resources/sweep /usr/local/bin/sweep
+```
 
-The [preview gallery](Previews/) uses sample data and expanded comparisons. Scan totals and thumbnails depend on local files and access permissions.
+```bash
+sweep scan                 # read-only report
+sweep clean --dry-run      # show what would move
+sweep clean                # move safe categories to the Trash, asks first
+sweep clean node-modules   # review categories only when named
+sweep history              # what Sweep has removed
+sweep putback last         # restore the last item
+```
+
+Add `--json` to `scan`, `clean` or `history` for scripting.
+
+## Limits
+
+- Folder sizes are allocated on-disk sizes, and volume totals come from APFS. The two use different accounting rules, so some space can't be attributed to individual files.
+- Without Full Disk Access, some locations (such as iPhone backups) show as *no access*.
+- Save detection is based on names and locations. It can't open archives or confirm cloud backups, so check those yourself before removing game data.
+
+## License
+
+The bundled Space Grotesk and JetBrains Mono fonts are under the SIL Open Font License; see [Fonts](Fonts/).
