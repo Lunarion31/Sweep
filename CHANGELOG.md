@@ -2,7 +2,9 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [1.1.4] - 2026-12-13
+
+- Buttons share one look across the app, on Liquid Glass where available, with solid versions for Reduce Transparency and older macOS
 
 - Sizes now match `du` everywhere: a file with several hard links counts once (this could inflate folders like Spotlight's metadata store several times over), and folder sizes include the folders' own blocks
 - One shared disk walker for the storage bar, Storage Map, category browser, Clean Up, Large Files, Duplicates and the CLI, about twice as fast as before
