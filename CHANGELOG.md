@@ -2,7 +2,7 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [1.1.3] - 2026-12-13
 
 - Installing an update now quits and relaunches Sweep instead of waiting until you quit it yourself
 
