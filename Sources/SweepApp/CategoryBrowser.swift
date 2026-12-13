@@ -170,6 +170,7 @@ struct CategoryBrowser: View {
         let covering = state.queue.covering(item.path)
         let queued = covering?.path == item.path
         let eligible = RemovalQueue.eligible(url)
+        let managed = ManagedInstall.identify(item.path)
         let hint = queued ? "Remove from delete queue" : covering != nil ? "Included in queued folder · " + (covering?.name ?? "") :
             !eligible ? "Protected or already in Trash" : "Add to delete queue"
         return HStack(spacing: 10) {
@@ -202,6 +203,7 @@ struct CategoryBrowser: View {
                             }
                         }.frame(height: 3)
                     }
+                    if let managed { LauncherButton(install: managed) }
                     Text(FS.format(item.size)).font(mono(12)).frame(width: 92, alignment: .trailing)
                     Image(systemName: item.isDirectory ? "chevron.right" : "arrow.up.right")
                         .foregroundStyle(Theme.text3).frame(width: 12)
@@ -214,6 +216,9 @@ struct CategoryBrowser: View {
         .buttonStyle(.plain).padding(.horizontal, 12).padding(.vertical, 9)
         .contextMenu {
             Button("Show in Finder", action: reveal)
+            if let managed {
+                Button("Uninstall in \(managed.launcher.name)…") { state.uninstallInLauncher(managed) }
+            }
             Button("Compress with 7-Zip…") {
                 dismiss()
                 state.archiveRequest = url

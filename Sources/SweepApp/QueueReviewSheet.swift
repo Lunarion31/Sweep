@@ -159,6 +159,14 @@ struct QueueReviewSheet: View {
             Text(item.risk.title).font(uiFont(12, .semibold))
                 .foregroundStyle(item.needsAttention ? Theme.review : Theme.text2)
             Text(item.risk.guidance).fixedSize(horizontal: false, vertical: true)
+            if let managed = ManagedInstall.identify(item.id) {
+                HStack {
+                    Text("\(managed.launcher.name) manages this. Uninstalling there keeps its library in sync.")
+                        .foregroundStyle(Theme.review).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    LauncherButton(install: managed)
+                }
+            }
             if item.incomplete {
                 Text("Some items couldn’t be checked. The scan may have reached its limit of 50,000 entries.").foregroundStyle(Theme.review)
             }

@@ -26,7 +26,7 @@ struct ProjectSuggestion: View {
 
     private var candidates: [FolderEntry] {
         guard enabled else { return [] }
-        return entries.filter { $0.size > 0 && $0.isDirectory && ProjectFolder(rawValue: $0.name) != nil }
+        return entries.filter { $0.size > 0 && $0.isDirectory && ProjectFolder.names.contains($0.name) }
     }
 
     var body: some View {
@@ -66,15 +66,19 @@ struct ProjectSuggestion: View {
         }.sorted { $0.size > $1.size }
     }
 
+    static func kinds(_ items: [FolderEntry]) -> [ProjectFolder] {
+        let found = Set(items.compactMap { ProjectFolder.identify(URL(fileURLWithPath: $0.path)) })
+        return ProjectFolder.allCases.filter(found.contains)
+    }
+
     private func message(_ items: [FolderEntry]) -> String {
         let size = FS.format(items.reduce(Int64(0)) { $0 + $1.size })
         if let item = items.first, items.count == 1 {
             let project = URL(fileURLWithPath: item.path).deletingLastPathComponent().lastPathComponent
             return "\(project)/\(item.name) uses \(size). Clean it up?"
         }
-        let kinds = Set(items.map(\.name))
-        let label = kinds.count > 1 ? "Rust builds and Node.js dependencies" :
-            (kinds.contains("target") ? "Rust builds" : "Node.js dependencies")
+        let kinds = Self.kinds(items)
+        let label = kinds.count == 1 ? kinds[0].label : kinds.count == 2 ? "\(kinds[0].label) and \(kinds[1].label.lowercased())" : "Old build folders"
         return "\(label) use \(size). Clean them up?"
     }
 }
@@ -95,11 +99,8 @@ struct ProjectReviewSheet: View {
         let chosen = items.filter { picked.contains($0.path) }
         VStack(alignment: .leading, spacing: 14) {
             Text("Project cleanup").font(uiFont(20, .semibold))
-            if items.contains(where: { $0.name == "target" }) {
-                Text("Cargo can rebuild target. Check for binaries you still use or files you saved there.")
-            }
-            if items.contains(where: { $0.name == "node_modules" }) {
-                Text("You’ll need to reinstall dependencies after removing node_modules. Back up any local edits first.")
+            ForEach(ProjectSuggestion.kinds(items), id: \.self) { kind in
+                Text(kind.why).fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {
                 LazyVStack(spacing: 8) {

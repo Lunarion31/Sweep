@@ -43,7 +43,8 @@ public enum Breakdown {
     public static func groupID(forCleanCategory id: String) -> String {
         switch id {
         case "app-caches", "package-caches", "editor-caches", "logs": "caches"
-        case "xcode-derived", "simulator-caches", "device-support", "xcode-archives", "node-modules", "cargo-target", "ai-models": "developer"
+        case "xcode-derived", "simulator-caches", "device-support", "xcode-archives", "ai-models": "developer"
+        case _ where ProjectFolder.allCases.contains { $0.categoryID == id }: "developer"
         case "ios-backups": "ios"
         case "old-installers": "documents"
         default: otherID

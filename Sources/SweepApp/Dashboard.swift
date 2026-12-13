@@ -90,8 +90,8 @@ extension CleanRow {
       "chevron.left.forwardslash.chevron.right"
     case "xcode-derived": "hammer"
     case "simulator-caches": "iphone.gen3"
-    case "cargo-target", "node-modules": "hammer"
     case "ai-models": "cpu"
+    case let id where ProjectFolder.allCases.contains { $0.categoryID == id }: "hammer"
     default: "folder"
     }
   }

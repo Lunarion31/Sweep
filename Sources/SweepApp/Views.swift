@@ -42,6 +42,9 @@ struct PathMenu: View {
     var body: some View {
         let unavailable = state.busy || NeverTouch.shared.isExcluded(path)
         Button("Show in Finder") { reveal(path) }
+        if let managed = ManagedInstall.identify(path) {
+            Button("Uninstall in \(managed.launcher.name)…") { state.uninstallInLauncher(managed) }
+        }
         if quickCompress {
             Divider()
             Button("Compress") { state.archive.compressInPlace(URL(fileURLWithPath: path), state: state) }

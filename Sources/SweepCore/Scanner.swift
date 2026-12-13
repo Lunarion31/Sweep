@@ -143,12 +143,9 @@ enum Rules {
             let exts: Set<String> = ["dmg", "pkg", "mpkg", "iso", "xip"]
             return kids(Paths.h("Downloads")) { exts.contains($0.pathExtension.lowercased()) }
         },
-        Rule(id: "node-modules", name: "Old node_modules folders",
-             why: "Check that you can reinstall these dependencies before removing them.",
-             safety: .review) { Collected(urls: $0.projects[.node] ?? []) },
-        Rule(id: "cargo-target", name: "Old Rust build folders",
-             why: "Cargo can rebuild these files. Check for binaries you still use before removing them.",
-             safety: .review) { Collected(urls: $0.projects[.cargo] ?? []) },
+    ] + ProjectFolder.allCases.map { kind in
+        Rule(id: kind.categoryID, name: kind.name, why: kind.why, safety: .review) { Collected(urls: $0.projects[kind] ?? []) }
+    } + [
         Rule(id: "ai-models", name: "Local AI models",
              why: "Check that you can download these models again before removing your local copies.",
              safety: .review) { _ in
