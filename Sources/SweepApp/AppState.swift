@@ -1,0 +1,335 @@
+import SwiftUI
+import SweepCore
+
+struct Banner: Identifiable {
+    let id = UUID()
+    let message: String
+    let entries: [HistoryEntry]
+    var isError = false
+}
+
+@MainActor
+final class AppState: ObservableObject {
+    @Published var showSettings = false
+    @Published var archiveRequest: URL?
+    let archive = ArchiveJob()
+    @Published var archives = ArchiveLibrary()
+
+    // Clean Up
+    @Published var categories: [CleanCategory] = []
+    @Published var selected: Set<String> = []
+    @Published var queue = RemovalQueue()
+    @Published var dismissedProjects: Set<String> = []
+    @Published var scanning = false
+    @Published var scanStatus = ""
+    @Published var lastScan: Date?
+
+    // Large files
+    @Published var largeFiles: [FoundFile] = []
+    @Published var largeSelected: Set<String> = []
+    @Published var largeScanning = false
+    @Published var largeStatus = ""
+    @Published var largeScanned = false
+
+    // Duplicates
+    @Published var dupGroups: [DuplicateGroup] = []
+    @Published var dupTrash: Set<String> = []
+    @Published var dupScanning = false
+    @Published var dupStatus = ""
+    @Published var dupScanned = false
+
+    // Shared
+    @Published var history: [HistoryEntry] = History.load()
+    @Published var neverTouch: [String] = NeverTouch.shared.paths
+    @Published var banner: Banner?
+    @Published var busy = false
+
+    // Keep a successful control visible briefly even when the last item disappears.
+    @Published private var confirmation: (source: String, date: Date)?
+    func confirmed(_ source: String) -> Date? {
+        confirmation?.source == source ? confirmation?.date : nil
+    }
+    private func confirm(_ source: String) {
+        let now = Date()
+        confirmation = (source, now)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            if self?.confirmation?.date == now { self?.confirmation = nil }
+        }
+    }
+
+    // Disk breakdown (particle bar)
+    @Published var slices: [String: Int64] = [:]
+    @Published var partialGroups: Set<String> = []
+    @Published var groupEntries: [String: [FolderEntry]] = [:]
+    @Published var slicesDone: Set<String> = []
+    @Published var measuring = false
+    @Published var measuringPath = ""
+    @Published var hovered: String?
+    let field = ParticleField()
+    private var lastPathUpdate = Date.distantPast
+
+    // Monitor
+    @Published var disk = DiskInfo.current()
+    @Published var memory = MemoryInfo.current()
+    @Published var cpu: Double = 0
+    private let cpuMonitor = CPUMonitor()
+    private var timer: Timer?
+
+    init() {
+        _ = cpuMonitor.sample()
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshStats() }
+        }
+    }
+
+    func refreshStats() {
+        disk = DiskInfo.current()
+        memory = MemoryInfo.current()
+        cpu = cpuMonitor.sample()
+    }
+
+    // MARK: Breakdown
+
+    var breakdownDone: Bool { slicesDone.count == Breakdown.groups.count }
+    var otherBytes: Int64 { max(0, disk.used - slices.values.reduce(0, +)) }
+
+    /// Segments in bar order; "System & other" appears once everything else is measured.
+    var segments: [BarSegment] {
+        var list = Breakdown.groups.map { BarSegment(id: $0.id, bytes: slices[$0.id] ?? 0) }
+        if breakdownDone { list.append(BarSegment(id: Breakdown.otherID, bytes: otherBytes)) }
+        return list
+    }
+
+    func bytes(for groupID: String) -> Int64 { groupID == Breakdown.otherID ? otherBytes : (slices[groupID] ?? 0) }
+
+    func measureBreakdown() {
+        guard !measuring else { return }
+        measuring = true
+        slices = [:]
+        slicesDone = []
+        groupEntries = [:]
+        partialGroups = []
+        Task.detached(priority: .utility) {
+            Breakdown.measure(onEntries: { id, rows in
+                DispatchQueue.main.async { self.groupEntries[id] = rows }
+            }, onPartial: { id in
+                DispatchQueue.main.async { self.partialGroups.insert(id) }
+            }) { id, bytes, path, finished in
+                DispatchQueue.main.async {
+                    if (self.slices[id] ?? 0) < bytes || finished { self.slices[id] = bytes }
+                    if finished { self.slicesDone.insert(id) }
+                    if !path.isEmpty, Date().timeIntervalSince(self.lastPathUpdate) > 0.08 {
+                        self.measuringPath = path
+                        self.lastPathUpdate = Date()
+                    }
+                }
+            }
+            await MainActor.run { self.measuring = false; self.measuringPath = "" }
+        }
+    }
+
+    /// Particles fly off the slices the removed items came from; the space moves into Trash.
+    private func animateMoveToTrash(_ entries: [HistoryEntry], groupFor: (String) -> String) {
+        if !entries.isEmpty { groupEntries.removeAll() }
+        var perGroup: [String: Int64] = [:]
+        for e in entries { perGroup[groupFor(e.originalPath), default: 0] += e.size }
+        for (g, freed) in perGroup where g != "trash" {
+            let have = bytes(for: g)
+            if have > 0 { field.dissolve(g, fraction: Double(freed) / Double(have)) }
+            if g != Breakdown.otherID { slices[g] = max(0, have - freed) }
+        }
+        if !slices.isEmpty { slices["trash", default: 0] += perGroup.values.reduce(0, +) }
+    }
+
+    func groupForPath(_ path: String) -> String {
+        Breakdown.groupID(forPath: path)
+    }
+
+    // MARK: Clean Up
+
+    var allItems: [CleanItem] { categories.flatMap(\.items) }
+    var foundTotal: Int64 { categories.reduce(0) { $0 + $1.total } }
+    var cleanupSelection: [(String, Int64)] {
+        let scanned = allItems.filter { selected.contains($0.path) && !queue.overlaps($0.path) }
+        return scanned.map { ($0.path, $0.size) } + queue.items.map { ($0.path, $0.size) }
+    }
+    var selectedTotal: Int64 { cleanupSelection.reduce(0) { $0 + $1.1 } }
+
+    func enqueue(_ item: FolderEntry) {
+        guard !busy else { return }
+        queue.add(item)
+        // A manually chosen child must never cause an entire preselected cache to move.
+        selected = selected.filter { !queue.overlaps($0) }
+    }
+    var safeTotal: Int64 { categories.filter { $0.safety == .safe }.reduce(0) { $0 + $1.total } }
+
+    func scan() {
+        guard !scanning else { return }
+        scanning = true
+        scanStatus = "Starting…"
+        Task.detached(priority: .userInitiated) {
+            let cats = Scanner.scan { name in Task { @MainActor in self.scanStatus = "Checked \(name)" } }
+            await MainActor.run {
+                self.dismissedProjects.removeAll()
+                self.categories = cats
+                self.selected = Set(cats.filter { $0.safety == .safe }.flatMap { $0.items.map(\.path) }.filter { !self.queue.overlaps($0) })
+                self.lastScan = Date()
+                self.scanning = false
+            }
+        }
+    }
+
+    func cleanSelected() {
+        guard !scanning else { return }
+        trash(cleanupSelection, source: "Clean Up")
+    }
+
+    // MARK: Large files / duplicates
+
+    func scanLarge() {
+        guard !largeScanning else { return }
+        largeScanning = true
+        Task.detached(priority: .userInitiated) {
+            let files = LargeFiles.find { n in Task { @MainActor in self.largeStatus = "Scanned \(n.formatted()) files" } }
+            await MainActor.run {
+                self.largeFiles = files
+                self.largeSelected = []
+                self.largeScanning = false
+                self.largeScanned = true
+            }
+        }
+    }
+
+    func scanDuplicates() {
+        guard !dupScanning else { return }
+        dupScanning = true
+        Task.detached(priority: .userInitiated) {
+            let groups = Duplicates.find { s in Task { @MainActor in self.dupStatus = s } }
+            await MainActor.run {
+                self.dupGroups = groups
+                self.dupTrash = Set(groups.flatMap { $0.files.dropFirst().map(\.path) })
+                self.dupScanning = false
+                self.dupScanned = true
+            }
+        }
+    }
+
+    /// Toggle a duplicate; never lets every copy in a group be marked.
+    func toggleDuplicate(_ path: String, in group: DuplicateGroup) {
+        if dupTrash.contains(path) {
+            dupTrash.remove(path)
+        } else {
+            let others = group.files.filter { $0.path != path && !dupTrash.contains($0.path) }
+            if !others.isEmpty { dupTrash.insert(path) }
+        }
+    }
+
+    // MARK: Trash / Put Back
+
+    func trash(_ items: [(String, Int64)], source: String) {
+        guard !items.isEmpty, !busy else { return }
+        busy = true
+        Task.detached(priority: .userInitiated) {
+            let r = Remover.trash(items.map { (path: $0.0, size: $0.1) }, source: source)
+            await MainActor.run {
+                self.busy = false
+                if !r.removed.isEmpty && r.failed.isEmpty { self.confirm(source) }
+                self.animateMoveToTrash(r.removed, groupFor: self.groupForPath)
+                self.forget(Set(r.removed.map(\.originalPath)))
+                self.history = History.load()
+                self.refreshStats()
+                var msg = "Moved \(FS.format(r.freed)) to the Trash"
+                if !r.failed.isEmpty { msg += " · \(r.failed.count) couldn’t be moved (in use or no permission)" }
+                self.banner = Banner(message: msg, entries: r.removed, isError: r.removed.isEmpty)
+            }
+        }
+    }
+
+    /// Drop removed paths (and anything inside them) from every list.
+    private func forget(_ paths: Set<String>) {
+        queue.forget(paths)
+        func gone(_ p: String) -> Bool { paths.contains(p) || paths.contains { p.hasPrefix($0 + "/") } }
+        categories = categories.map { var c = $0; c.items.removeAll { gone($0.path) }; return c }
+        selected = selected.filter { !gone($0) }
+        largeFiles.removeAll { gone($0.path) }
+        largeSelected = largeSelected.filter { !gone($0) }
+        dupGroups = dupGroups.compactMap { g in
+            let files = g.files.filter { !gone($0.path) }
+            return files.count > 1 ? DuplicateGroup(id: g.id, size: g.size, files: files) : nil
+        }
+        dupTrash.formIntersection(dupGroups.flatMap { $0.files.map(\.path) })
+        for group in dupGroups where group.files.allSatisfy({ dupTrash.contains($0.path) }) {
+            if let first = group.files.first { dupTrash.remove(first.path) }
+        }
+    }
+
+    /// Entries Sweep put in the Trash that are still there.
+    var trashedBySweep: [HistoryEntry] { history.filter { $0.trashPath != nil } }
+
+    /// Permanently delete what Sweep put in the Trash.
+    func purge(_ entries: [HistoryEntry], fromToast: Bool = false) {
+        guard !entries.isEmpty, !busy else { return }
+        busy = true
+        Task.detached(priority: .userInitiated) {
+            let r = Remover.purge(entries)
+            await MainActor.run {
+                self.busy = false
+                self.groupEntries["trash"] = nil
+                let trash = self.slices["trash"] ?? 0
+                if r.freed > 0 && trash > 0 {
+                    self.field.dissolve("trash", fraction: Double(r.freed) / Double(trash))
+                    self.slices["trash"] = max(0, trash - r.freed)
+                }
+                self.history = History.load()
+                self.refreshStats()
+                if r.failed == 0 && r.freed > 0 { self.confirm(fromToast ? "Toast" : "History") }
+                self.banner = Banner(message: r.failed == 0 ? "Permanently deleted \(FS.format(r.freed))"
+                                                         : "Deleted \(FS.format(r.freed)) · \(r.failed) couldn’t be deleted",
+                                     entries: [], isError: r.failed > 0 && r.freed == 0)
+            }
+        }
+    }
+
+    func putBack(_ entries: [HistoryEntry]) {
+        var errors: [String] = []
+        var restored: [HistoryEntry] = []
+        for e in entries {
+            do { try Remover.putBack(e); restored.append(e) } catch { errors.append(error.localizedDescription) }
+        }
+        history = History.load()
+        refreshStats()
+        let ok = entries.count - errors.count
+        if ok > 0 { groupEntries.removeAll() }
+        if ok > 0, slices["trash"] != nil {
+            for e in restored {
+                let g = groupForPath(e.originalPath)
+                if g != Breakdown.otherID { slices[g, default: 0] += e.size }
+                slices["trash"] = max(0, (slices["trash"] ?? 0) - e.size)
+            }
+        }
+        banner = errors.isEmpty
+            ? Banner(message: "Put back \(ok) item\(ok == 1 ? "" : "s")", entries: [])
+            : Banner(message: "Put back \(ok) of \(entries.count). \(errors.first!)", entries: [], isError: true)
+    }
+
+    // MARK: Never Touch
+
+    func neverTouch(_ path: String) {
+        NeverTouch.shared.add(path)
+        neverTouch = NeverTouch.shared.paths
+        forget([path])
+        // A selected directory can contain the newly excluded item.
+        selected = selected.filter { !path.hasPrefix($0 + "/") }
+        categories = categories.map { category in
+            var updated = category
+            updated.items.removeAll { path.hasPrefix($0.path + "/") }
+            return updated
+        }
+    }
+
+    func allowAgain(_ path: String) {
+        NeverTouch.shared.remove(path)
+        neverTouch = NeverTouch.shared.paths
+    }
+}
