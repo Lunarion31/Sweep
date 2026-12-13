@@ -13,5 +13,5 @@ DMG="dist/Sweep-$VERSION.dmg"
 rm -f "$DMG"
 hdiutil create -volname "Sweep $VERSION" -srcfolder "$STAGE" -fs HFS+ -format ULFO -ov "$DMG" >/dev/null
 codesign --force -s - "$DMG"
-shasum -a 256 "$DMG" | tee "$DMG.sha256"
+(cd dist && shasum -a 256 "Sweep-$VERSION.dmg" | tee "Sweep-$VERSION.dmg.sha256")
 echo "Made $(pwd)/$DMG"
