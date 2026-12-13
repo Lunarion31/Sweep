@@ -60,7 +60,15 @@ final class UpdateController: ObservableObject {
                     }
                 }
                 try Updater.swapAndRelaunch(staged: staged, target: Bundle.main.bundleURL)
+                status = .working("Relaunching…")
+                // A presented sheet can keep terminate(_:) from finishing, so close it first,
+                // and exit outright if the app is still running a moment later.
+                offer = nil
+                NSApp.windows.forEach { $0.attachedSheet.map { $0.close() } }
+                try? await Task.sleep(for: .milliseconds(300))
                 NSApp.terminate(nil)
+                try? await Task.sleep(for: .seconds(3))
+                exit(0)
             } catch {
                 status = .failed(error.localizedDescription)
             }

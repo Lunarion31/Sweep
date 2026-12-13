@@ -2,6 +2,10 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Installing an update now quits and relaunches Sweep instead of waiting until you quit it yourself
+
 ## [1.1.2] - 2026-12-13
 
 - AI reviews show one row per item with a High, Medium or Low tag instead of raw markdown
