@@ -23,7 +23,7 @@ final class QueueReviewTests: XCTestCase {
         XCTAssertTrue(privateFacts.contains("Possible game progress"))
         let facts = QueueFinding.payload(results, names: true)
         XCTAssertTrue(facts.contains("PrivateTitle"))
-        let request = try NvidiaReview.request(facts: facts, key: "fake", queue: true)
+        let request = try AIReview.request(facts: facts, key: "fake", queue: true)
         let body = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
         XCTAssertTrue(body.contains("Trash queue"))
         for secret in ["PrivateContents", "PrivateSlot", "PrivateProfile", root.lastPathComponent] {

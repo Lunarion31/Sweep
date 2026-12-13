@@ -27,14 +27,14 @@ struct SmartSettings: View {
                 Divider()
                 Toggle(isOn: $cloud) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("Ask NVIDIA").font(uiFont(13.5, .semibold))
-                        Text("Get a second opinion from Nemotron 3 Ultra. Nothing is sent until you click Ask NVIDIA.")
+                        Text("Ask an AI").font(uiFont(13.5, .semibold))
+                        Text("Get a second opinion through OpenRouter. Nothing is sent until you click Ask an AI.")
                             .foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if cloud {
                     HStack {
-                        SecureField(saved ? "Replace API key" : "NVIDIA API key", text: $input)
+                        SecureField(saved ? "Replace API key" : "OpenRouter API key", text: $input)
                             .textFieldStyle(.roundedBorder)
                         Button(saved ? "Replace" : "Save key") {
                             do {
@@ -44,7 +44,7 @@ struct SmartSettings: View {
                                 issue = nil
                             } catch { issue = error.localizedDescription }
                         }.disabled(input.isEmpty)
-                        Link("Get API key ↗", destination: URL(string: "https://build.nvidia.com/" + NvidiaReview.model)!)
+                        Link("Get API key ↗", destination: URL(string: "https://openrouter.ai/keys")!)
                     }
                     Text("You can preview what you’ll share. File contents and full paths stay on your Mac.")
                         .foregroundStyle(Theme.text2)
@@ -137,18 +137,18 @@ private struct ReviewSheet: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).card()
                     if cloud {
-                        Text("What NVIDIA will receive").font(uiFont(13, .semibold))
+                        Text("What the AI will receive").font(uiFont(13, .semibold))
                         Text(verbatim: facts).font(mono(11)).foregroundStyle(Theme.text2).textSelection(.enabled)
                         Toggle("Include the file name", isOn: $includeName)
                             .disabled(job != nil)
                             .onChange(of: includeName) { _, _ in result = nil; issue = nil }
                         if let result {
-                            Text("NVIDIA’s suggestion may be wrong. Check the file first.").foregroundStyle(Theme.review)
+                            Text("The AI’s suggestion may be wrong. Check the file first.").foregroundStyle(Theme.review)
                             Text(verbatim: result).textSelection(.enabled)
                         } else if job != nil {
                             HStack { ProgressView().controlSize(.small); Text("Reviewing metadata…") }
                         } else {
-                            Button("Ask NVIDIA", action: ask).buttonStyle(.borderedProminent)
+                            Button("Ask an AI", action: ask).buttonStyle(.borderedProminent)
                         }
                         if let issue { Text(issue).foregroundStyle(Theme.review) }
                     }
@@ -172,7 +172,7 @@ private struct ReviewSheet: View {
         job = Task {
             defer { job = nil }
             do {
-                result = try await NvidiaReview.review(facts: payload, path: file.path)
+                result = try await AIReview.review(facts: payload, path: file.path)
             } catch {
                 issue = (error as? ReviewError ?? .unavailable).localizedDescription
             }

@@ -2,6 +2,10 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Ask an AI uses OpenRouter instead of NVIDIA's API. A key saved in 1.1.0 or earlier carries over.
+
 ## [1.1.0] - 2026-12-13
 
 - Sweep updates itself: it checks GitHub daily (or from Sweep › Check for Updates…), shows the release notes, and installs and relaunches with one click
@@ -16,5 +20,5 @@ First public release.
 - Recognizes old build and dependency folders from about 20 ecosystems, confirmed by each project's own files
 - Recognizes games and bottles from Steam, CrossOver, Obelisk, Prism Launcher, Heroic and Whisky, with Uninstall in the launcher
 - Storage Map, Large Files, Duplicates, Compress with 7-Zip, and Archives history
-- Smart Removals: a local check for game saves and backups before anything goes to the Trash, plus an optional NVIDIA review
+- Smart Removals: a local check for game saves and backups before anything goes to the Trash, plus an optional AI review
 - Recently Removed with Put Back, a menu bar app, the `sweep` CLI and a ⌥⌘S shortcut

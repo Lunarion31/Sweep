@@ -87,7 +87,7 @@ struct QueueReviewSheet: View {
             guard asking, let findings, cloud, reviewed == targets else { return }
             let snapshot = reviewed
             do {
-                let text = try await NvidiaReview.reviewQueue(findings, names: includeNames)
+                let text = try await AIReview.reviewQueue(findings, names: includeNames)
                 guard !Task.isCancelled, snapshot == targets else { return }
                 answer = text
             } catch {
@@ -108,13 +108,13 @@ struct QueueReviewSheet: View {
     private func aiPanel(_ items: [QueueFinding]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("NVIDIA · Nemotron 3 Ultra", systemImage: "sparkles").font(uiFont(13, .semibold))
+                Label("AI review", systemImage: "sparkles").font(uiFont(13, .semibold))
                 Spacer()
                 if asking {
                     ProgressView().controlSize(.small)
                     Button("Stop") { asking = false }
                 } else if answer == nil {
-                    Button("Ask NVIDIA") {
+                    Button("Ask an AI") {
                         issue = nil
                         expanded = false
                         acknowledged = false
@@ -126,13 +126,13 @@ struct QueueReviewSheet: View {
                 Text(verbatim: answer).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 Text("The AI may miss something. Review the items below before continuing.").foregroundStyle(Theme.review)
             } else {
-                Text("NVIDIA receives each item’s category, size, type and warnings when you ask. File contents, full paths and names inside folders stay on your Mac.")
+                Text("The AI receives each item’s category, size, type and warnings when you ask. File contents, full paths and names inside folders stay on your Mac.")
                     .foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
             }
             if let issue { Text(issue).foregroundStyle(Theme.review) }
             Toggle("Include selected file and folder names", isOn: $includeNames)
                 .disabled(asking).onChange(of: includeNames) { invalidate() }
-            DisclosureGroup("Preview what NVIDIA will receive", isExpanded: $expanded) {
+            DisclosureGroup("Preview what the AI will receive", isExpanded: $expanded) {
                 Text(verbatim: QueueFinding.payload(items, names: includeNames))
                     .font(mono(11)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }

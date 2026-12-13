@@ -111,7 +111,7 @@ The menu bar app shows free space, how much is ready to clear, and memory and CP
 
 Turn on Smart Removals in Settings (⌘,) to check the selection before it goes to the Trash. **Review before Trash** looks at names and locations on your Mac for likely game saves, launcher data, backups and app settings. Use **Keep** to drop an item from the selection.
 
-**Ask NVIDIA** is optional and off by default. It sends a second-opinion request to [Nemotron 3 Ultra](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b) using your own API key, which is stored in your login Keychain.
+**Ask an AI** is optional and off by default. It sends a second-opinion request through [OpenRouter](https://openrouter.ai) using your own [API key](https://openrouter.ai/keys), which is stored in your login Keychain.
 
 The request includes each item's category, size, type and local warnings. File names are included only if you opt in for that request. File contents and full paths are never sent, and you can preview exactly what will be sent first.
 
