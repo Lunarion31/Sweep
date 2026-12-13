@@ -35,7 +35,7 @@ func relative(_ date: Date?) -> String {
 }
 
 struct PathMenu: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     let path: String
     var quickCompress = false
 
@@ -103,7 +103,7 @@ struct PillStat: View {
 // MARK: - Main window
 
 struct MainView: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     @State private var tool: Tool?
     @ObservedObject private var updates = UpdateController.shared
     init(initialTool: Tool = .cleanUp) { _tool = State(initialValue: initialTool) }
@@ -141,13 +141,7 @@ struct MainView: View {
                 case .settings: SettingsView()
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
-            .background {
-                if tool == .storage {
-                    MapBackdrop().ignoresSafeArea()
-                } else {
-                    Theme.bg.ignoresSafeArea()
-                }
-            }
+            .background { PageBackdrop().ignoresSafeArea() }
             .overlay(alignment:.top) { Toast().padding(.top,8) }
         }
         .tint(Theme.accent)
@@ -173,7 +167,7 @@ struct MainView: View {
 
 /// Top toast after an action: Put Back, or hold to delete for good.
 struct Toast: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     var body: some View {
         if let b = state.banner {
             HStack(spacing: 12) {
@@ -203,7 +197,7 @@ struct Toast: View {
 struct StorageBreakdown: View {
     let reviewQueue: () -> Void
     @State private var selectedGroup: UsageGroup?
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
 
     private var legend: [UsageGroup] {
@@ -213,8 +207,9 @@ struct StorageBreakdown: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Counter(bytes: state.disk.used, size: 30)
-                Text("of \(FS.format(state.disk.total)) used").font(uiFont(13)).foregroundStyle(Theme.text2)
+                let measured = state.slices.values.reduce(0, +)
+                Counter(bytes: state.measuring ? min(measured, state.disk.used) : state.disk.used, size: 25, fullSizeUnit: true)
+                Text("of \(FS.format(state.disk.total)) \(state.measuring ? "measured" : "used")").font(uiFont(13)).foregroundStyle(Theme.text2)
                 Spacer()
                 Button(state.measuring ? "Measuring" : "Rescan", systemImage: "arrow.clockwise") {
                     state.measureBreakdown()
@@ -223,10 +218,45 @@ struct StorageBreakdown: View {
                 .disabled(state.measuring || state.scanning || state.busy)
             }
 
-            ParticleBar(segments: state.segments, capacity: state.disk.total, highlighted: state.hovered,
-                        scanning: state.measuring, field: state.field)
-                .frame(height: 92)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.015)))
+            HStack(spacing: 7) {
+                if state.measuring {
+                    Text("Calculating").font(uiFont(12, .medium))
+                    Text(shortPath(state.measuringPath)).font(mono(11)).foregroundStyle(Theme.text3)
+                        .lineLimit(1).truncationMode(.middle)
+                } else if let group = legend.first(where: { $0.id == state.hovered }) {
+                    Image(systemName: group.symbol).foregroundStyle(Theme.color(group.id))
+                    Text(group.name).font(uiFont(12, .medium))
+                    let amount = state.bytes(for: group.id)
+                    let partial = state.partialGroups.contains(group.id)
+                    Text(partial && amount == 0 ? "—" : (partial ? "≥ " : "") + FS.format(amount))
+                        .font(mono(11)).foregroundStyle(Theme.text2)
+                    ViewThatFits(in: .horizontal) {
+                        Text(group.blurb).fixedSize()
+                        Text("Click to explore").fixedSize()
+                        Color.clear.frame(width: 0)
+                    }.font(uiFont(12)).foregroundStyle(Theme.text3)
+                }
+            }.frame(height: 16).padding(.top, -10)
+
+            GeometryReader { proxy in
+                let bar = ParticleBar(segments: state.segments, capacity: state.disk.total,
+                                      highlighted: state.hovered, scanning: state.measuring, field: state.field)
+                ZStack { bar }
+                    .contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let point):
+                            let id = bar.category(at: point.x, width: proxy.size.width)
+                            if state.hovered != id { state.hovered = id }
+                        case .ended: state.hovered = nil
+                        }
+                    }
+                    .onTapGesture { point in
+                        let id = bar.category(at: point.x, width: proxy.size.width)
+                        state.hovered = nil
+                        selectedGroup = legend.first { $0.id == id }
+                    }
+            }.frame(height: 102)
 
             LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
                 ForEach(legend) { g in
@@ -281,7 +311,7 @@ struct StorageBreakdown: View {
 // MARK: - Clean Up
 
 struct CleanUpView: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
 
     var body: some View {
         let visible = state.categories.filter { $0.total > 0 }
@@ -347,7 +377,7 @@ struct CleanUpView: View {
 }
 
 struct CleanRow: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     let category: CleanCategory
     @State private var expanded = false
 
@@ -429,13 +459,16 @@ struct CleanRow: View {
 
 struct StorageView: View {
     var onQueued: () -> Void = {}
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     @State private var stack: [URL] = [Paths.home]
+    @State private var displayedLocation = Paths.home
     @State private var entries: [FolderEntry] = []
     @State private var cache: [String: [FolderEntry]] = [:]
     @State private var pendingTrash: FolderEntry?
 
-    @State private var generations: [String: UUID] = [:]
+    @State private var refresh = UUID()
+    @State private var loading = true
+    private struct Request: Hashable { let url: URL; let refresh: UUID }
     private var current: URL { stack.last! }
 
     var body: some View {
@@ -455,23 +488,28 @@ struct StorageView: View {
                     }
                 }.onChange(of:stack) { withAnimation(.snappy) { reader.scrollTo(stack.count-1,anchor:.trailing) } }
                 }
-                if entries.contains(where: { $0.size < 0 }) { ProgressView().controlSize(.small) }
-                Counter(bytes:entries.reduce(0) { $0 + max(0,$1.size) },size:19).fixedSize()
-                Button("Rescan", systemImage: "arrow.clockwise") { cache.removeAll(); load() }
-                    .disabled(entries.contains(where: { $0.size < 0 }) || state.busy)
+                if loading { ProgressView().controlSize(.small) }
+                if displayedLocation == current {
+                    Counter(bytes:entries.reduce(0) { $0 + max(0,$1.size) },size:19).fixedSize()
+                }
+                Button("Rescan", systemImage: "arrow.clockwise") { cache.removeAll(); refresh = UUID() }
+                    .disabled(loading || state.busy)
             }
             MapArchiveStatus(job: state.archive)
-            ProjectSuggestion(entries: entries, onQueued: onQueued)
-            if entries.isEmpty {
+            ProjectSuggestion(entries: displayedLocation == current ? entries : [], onQueued: onQueued)
+            if entries.isEmpty && loading {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if entries.isEmpty {
                 EmptyCard(symbol:"folder",title:"No items with a known size")
             } else {
-                Atlas(location: current, entries: entries, open: { stack.append(URL(fileURLWithPath:$0.path)) }, pending: $pendingTrash)
+                Atlas(location: displayedLocation, entries: entries, open: { stack.append(URL(fileURLWithPath:$0.path)) }, pending: $pendingTrash)
+                    .allowsHitTesting(displayedLocation == current)
+                    .accessibilityHidden(displayedLocation != current)
             }
         }
         .padding(.horizontal,28).padding(.bottom,24)
-        .onAppear(perform: load)
-        .onChange(of: stack) { load() }
-        .onChange(of: state.busy) { _, busy in if !busy { cache.removeAll(); load() } }
+        .task(id: Request(url: current, refresh: refresh)) { await load(current, revision: refresh) }
+        .onChange(of: state.busy) { _, busy in if !busy { cache.removeAll(); refresh = UUID() } }
         .confirmationDialog("Move \(pendingTrash?.name ?? "") (\(FS.format(pendingTrash?.size ?? 0))) to the Trash?",
                             isPresented: Binding(get: { pendingTrash != nil }, set: { if !$0 { pendingTrash = nil } })) {
             Button("Move to Trash") {
@@ -483,24 +521,28 @@ struct StorageView: View {
         }
     }
 
-    private func load() {
-        let url = current
-        if let c = cache[url.path] { entries = c; return }
-        let generation = UUID()
-        generations[url.path] = generation
-        let initial = Storage.listProgressively(url) { e in
-            DispatchQueue.main.async {
-                guard generations[url.path] == generation else { return }
-                var list = cache[url.path] ?? []
-                guard let i = list.firstIndex(where: { $0.path == e.path }) else { return }
-                if e.size == 0 { list.remove(at: i) } else { list[i] = e }
-                list.sort { $0.size > $1.size }
-                cache[url.path] = list
-                if current == url { entries = list }
-            }
+    @MainActor private func load(_ url: URL, revision: UUID) async {
+        if let cached = cache[url.path] {
+            displayedLocation = url
+            entries = cached
+            loading = false
+            return
         }
-        cache[url.path] = initial
-        entries = initial
+        loading = true
+        // Keep the previous layout until the new folder has a drawable snapshot.
+        var latest: [FolderEntry] = []
+        for await snapshot in Storage.snapshots(url) {
+            guard !Task.isCancelled, current == url, refresh == revision else { return }
+            latest = snapshot
+            if !entries.isEmpty && !snapshot.contains(where: { $0.size > 0 }) { continue }
+            displayedLocation = url
+            entries = snapshot
+        }
+        guard !Task.isCancelled, current == url, refresh == revision else { return }
+        displayedLocation = url
+        entries = latest
+        cache[url.path] = latest
+        loading = false
     }
 }
 
@@ -527,7 +569,7 @@ func batches(_ history: [HistoryEntry]) -> [Batch] {
 }
 
 struct HistoryView: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
 
     var body: some View {
         let trashed = state.trashedBySweep
@@ -549,7 +591,7 @@ struct HistoryView: View {
                     .card()
                 }
                 if state.history.isEmpty {
-                    ScanStart(symbol:"clock.arrow.circlepath",color:Theme.safe,title:"No recent removals",detail:"You can restore items here while they’re still in the Trash.").frame(minHeight:420)
+                    ScanStart(kind: .history, title:"No recent removals",detail:"You can restore items here while they’re still in the Trash.").frame(minHeight:420)
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         let list = batches(state.history)
@@ -571,7 +613,7 @@ struct HistoryView: View {
 }
 
 struct TimelineRow: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     let batch: Batch
     let isLast: Bool
     @State private var expanded = false
@@ -632,7 +674,7 @@ struct TimelineRow: View {
 // MARK: - Settings
 
 struct SettingsView: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     @State private var fda = Permissions.hasFullDiskAccess
     @AppStorage("suggestProjectCleanup") private var suggestProjects = true
 
@@ -700,7 +742,7 @@ struct SettingsView: View {
 // MARK: - Menu bar panel
 
 struct MenuPanel: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -775,9 +817,9 @@ struct MenuPanel: View {
 // MARK: - Sidebar
 
 struct Sidebar: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     @Binding var tool: Tool?
-    @Namespace private var ns
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @State private var hoverTool: Tool?
 
     var body: some View {
@@ -798,16 +840,25 @@ struct Sidebar: View {
             Spacer()
             DiskSummary { tool = .storage }.padding(.bottom,6)
             row(.settings,badge:nil)
-        }.padding(.horizontal,10).padding(.bottom,10)
+        }
+        .backgroundPreferenceValue(SidebarFrames.self) { anchors in
+            GeometryReader { proxy in
+                let frames = anchors.mapValues { proxy[$0] }
+                let selection = tool ?? .cleanUp
+                if let frame = frames[selection] {
+                    SidebarLens(center: frame.midY, frames: frames, selected: selection)
+                        .animation(reducedMotion ? nil : .spring(response: 0.42, dampingFraction: 0.83),
+                                   value: selection)
+                }
+            }
+        }
+        .padding(.horizontal,10).padding(.bottom,10)
     }
 
     private func row(_ t: Tool, badge: String?) -> some View {
         let selected = (tool ?? .cleanUp) == t
         return HStack(spacing: 10) {
-            Lucide(t.icon, size: 15)
-                .foregroundStyle(selected ? Theme.ember : Color.white.opacity(0.87))
-                .scaleEffect(selected ? 1.12 : 1)
-                
+            Color.clear.frame(width: 15, height: 15)
             Text(t.rawValue).font(uiFont(13, selected ? .semibold : .regular))
                 .foregroundStyle(selected ? .white : Color.white.opacity(0.94))
                 .lineLimit(1).fixedSize()
@@ -822,21 +873,17 @@ struct Sidebar: View {
             }
         }
         .padding(.horizontal, 12).frame(height:39)
+        .anchorPreference(key: SidebarFrames.self, value: .bounds) { [t: $0] }
         .background {
-            if selected {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white.opacity(0.13))
-                    .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(.white.opacity(0.12)))
-                    .matchedGeometryEffect(id: "selection", in: ns)
-            } else if hoverTool == t {
+            if !selected && hoverTool == t {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05))
             }
         }
         .contentShape(Rectangle())
         .onHover { hoverTool = $0 ? t : (hoverTool == t ? nil : hoverTool) }
-        .onTapGesture { withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) { tool = t } }
+        .onTapGesture { tool = t }
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { tool = t }
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 import SweepCore
 
 struct QueueReviewSheet: View {
-    @EnvironmentObject private var state: AppState
+    @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @AppStorage("nvidiaReviews") private var cloud = false
     @State private var findings: [QueueFinding]?

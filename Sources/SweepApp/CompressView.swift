@@ -47,8 +47,8 @@ final class ArchiveJob: ObservableObject {
                 let verified = try await SevenZip.create(source: source, directory: directory, includingParents: depth) { phase, percent in
                     Task { @MainActor in
                         guard self.task != nil, self.token == id else { return }
-                        self.phase = phase
-                        self.percent = percent
+                        if self.phase != phase { self.phase = phase }
+                        if self.percent != percent { self.percent = percent }
                     }
                 }
                 result = verified
@@ -76,7 +76,7 @@ final class ArchiveJob: ObservableObject {
 }
 
 struct CompressView: View {
-    @EnvironmentObject private var state: AppState
+    @Environment(AppState.self) private var state
     @ObservedObject var job: ArchiveJob
     @State private var targeted = false
     private var running: Bool { job.task != nil }
@@ -85,9 +85,10 @@ struct CompressView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(spacing: 10) {
-                    Image(systemName: job.source == nil ? "doc.zipper" : "archivebox.fill")
-                        .font(.system(size: 32, weight: .medium)).foregroundStyle(Theme.accent)
-                        .shadow(color: Theme.accent.opacity(0.5), radius: 14)
+                    let compact = job.source != nil
+                    FolderArtwork(kind: .compress, active: targeted && !running, working: running)
+                        .scaleEffect(compact ? 0.54 : 0.84)
+                        .frame(height: compact ? 122 : 188)
                     Text(job.source?.lastPathComponent ?? "Drop a file or folder here")
                         .font(uiFont(21, .semibold)).lineLimit(1).truncationMode(.middle)
                     if let source = job.source {
@@ -99,13 +100,22 @@ struct CompressView: View {
                     }.disabled(running)
                 }.padding(22).frame(maxWidth: .infinity)
                 .background {
-                    ZStack {
-                        LinearGradient(colors: [Theme.accent.opacity(0.19), Theme.card], startPoint: .topLeading, endPoint: .bottomTrailing)
-                        MeterCells(columns: 86, rows: 24).fill(Theme.accent.opacity(0.18))
-                            .mask(LinearGradient(colors: [.clear, .clear, .white], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    }.clipShape(RoundedRectangle(cornerRadius: 18))
+                    Canvas { ctx, size in
+                        var dots = Path()
+                        for x in stride(from: 6, to: Int(size.width), by: 9) {
+                            for y in stride(from: 6, to: Int(size.height), by: 9) {
+                                dots.addEllipse(in: CGRect(x: CGFloat(x), y: CGFloat(y), width: 1.5, height: 1.5))
+                            }
+                        }
+                        ctx.fill(dots, with: .color(.white.opacity(0.12)))
+                    }
+                    .background(targeted && !running ? Theme.ember.opacity(0.10) : Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
                 }
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.accent.opacity(targeted ? 1 : 0.23)))
+                .overlay(RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(targeted && !running ? Theme.ember : Color.white.opacity(0.22),
+                                  style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [5, 5]))
+                    .allowsHitTesting(false))
                 .dropDestination(for: URL.self) { urls, _ in
                     guard !running, urls.count == 1, let url = urls.first, url.isFileURL else { return false }
                     job.select(url)
@@ -147,7 +157,7 @@ struct CompressView: View {
                         if job.percent > 0 { Text("\(job.percent)%").font(mono(12)) }
                         Button("Cancel") { job.task?.cancel() }
                     }
-                    if job.percent == 0 { ProgressView() } else { ProgressView(value: Double(job.percent), total: 100) }
+                    SegmentedActivity(tint: Theme.ember, percent: job.percent > 0 ? job.percent : nil)
                 } else if let result = job.result {
                     if let warning = state.archives.warning {
                         Text(warning).foregroundStyle(Theme.review)
@@ -216,7 +226,7 @@ private struct ArchivePathPicker: View {
 
 struct MapArchiveStatus: View {
     @ObservedObject var job: ArchiveJob
-    @EnvironmentObject private var state: AppState
+    @Environment(AppState.self) private var state
 
     var body: some View {
         if job.showMapStatus, let source = job.source {

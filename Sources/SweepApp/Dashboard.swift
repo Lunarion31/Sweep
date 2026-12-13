@@ -2,7 +2,7 @@ import SweepCore
 import SwiftUI
 
 struct SelectionSummary: View {
-  @EnvironmentObject var state: AppState
+  @Environment(AppState.self) var state
   @AppStorage("smartRemovals") private var smart = true
   @State private var reviewing = false
   var body: some View {
@@ -35,7 +35,7 @@ struct SelectionSummary: View {
 }
 
 struct DiskSummary: View {
-  @EnvironmentObject var state: AppState
+  @Environment(AppState.self) var state
   let showMap: () -> Void
   var body: some View {
     Button {

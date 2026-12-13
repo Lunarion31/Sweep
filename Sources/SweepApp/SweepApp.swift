@@ -4,13 +4,13 @@ import SweepCore
 
 @main
 struct SweepApp: App {
-    @StateObject private var state = AppState()
+    @State private var state = AppState()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
         Window("Sweep", id: "main") {
             MainView()
-                .environmentObject(state)
+                .environment(state)
                 .frame(minWidth: 900, minHeight: 620)
                 .preferredColorScheme(.dark)
         }
@@ -32,9 +32,9 @@ struct SweepApp: App {
         }
 
         MenuBarExtra {
-            MenuPanel().environmentObject(state)
+            MenuPanel().environment(state)
         } label: {
-            MenuLabel().environmentObject(state)
+            MenuLabel().environment(state)
         }
         .menuBarExtraStyle(.window)
     }
@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 struct MenuLabel: View {
-    @EnvironmentObject var state: AppState
+    @Environment(AppState.self) var state
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {

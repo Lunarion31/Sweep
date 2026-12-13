@@ -9,43 +9,44 @@ struct Banner: Identifiable {
 }
 
 @MainActor
-final class AppState: ObservableObject {
-    @Published var showSettings = false
-    @Published var archiveRequest: URL?
+@Observable
+final class AppState {
+    var showSettings = false
+    var archiveRequest: URL?
     let archive = ArchiveJob()
-    @Published var archives = ArchiveLibrary()
+    var archives = ArchiveLibrary()
 
     // Clean Up
-    @Published var categories: [CleanCategory] = []
-    @Published var selected: Set<String> = []
-    @Published var queue = RemovalQueue()
-    @Published var dismissedProjects: Set<String> = []
-    @Published var scanning = false
-    @Published var scanStatus = ""
-    @Published var lastScan: Date?
+    var categories: [CleanCategory] = []
+    var selected: Set<String> = []
+    var queue = RemovalQueue()
+    var dismissedProjects: Set<String> = []
+    var scanning = false
+    var scanStatus = ""
+    var lastScan: Date?
 
     // Large files
-    @Published var largeFiles: [FoundFile] = []
-    @Published var largeSelected: Set<String> = []
-    @Published var largeScanning = false
-    @Published var largeStatus = ""
-    @Published var largeScanned = false
+    var largeFiles: [FoundFile] = []
+    var largeSelected: Set<String> = []
+    var largeScanning = false
+    var largeStatus = ""
+    var largeScanned = false
 
     // Duplicates
-    @Published var dupGroups: [DuplicateGroup] = []
-    @Published var dupTrash: Set<String> = []
-    @Published var dupScanning = false
-    @Published var dupStatus = ""
-    @Published var dupScanned = false
+    var dupGroups: [DuplicateGroup] = []
+    var dupTrash: Set<String> = []
+    var dupScanning = false
+    var dupStatus = ""
+    var dupScanned = false
 
     // Shared
-    @Published var history: [HistoryEntry] = History.load()
-    @Published var neverTouch: [String] = NeverTouch.shared.paths
-    @Published var banner: Banner?
-    @Published var busy = false
+    var history: [HistoryEntry] = History.load()
+    var neverTouch: [String] = NeverTouch.shared.paths
+    var banner: Banner?
+    var busy = false
 
     // Keep a successful control visible briefly even when the last item disappears.
-    @Published private var confirmation: (source: String, date: Date)?
+    private var confirmation: (source: String, date: Date)?
     func confirmed(_ source: String) -> Date? {
         confirmation?.source == source ? confirmation?.date : nil
     }
@@ -59,22 +60,22 @@ final class AppState: ObservableObject {
     }
 
     // Disk breakdown (particle bar)
-    @Published var slices: [String: Int64] = [:]
-    @Published var partialGroups: Set<String> = []
-    @Published var groupEntries: [String: [FolderEntry]] = [:]
-    @Published var slicesDone: Set<String> = []
-    @Published var measuring = false
-    @Published var measuringPath = ""
-    @Published var hovered: String?
+    var slices: [String: Int64] = [:]
+    var partialGroups: Set<String> = []
+    var groupEntries: [String: [FolderEntry]] = [:]
+    var slicesDone: Set<String> = []
+    var measuring = false
+    var measuringPath = ""
+    var hovered: String?
     let field = ParticleField()
     private var lastPathUpdate = Date.distantPast
 
     // Monitor
-    @Published var disk = DiskInfo.current()
-    @Published var memory = MemoryInfo.current()
-    @Published var cpu: Double = 0
+    var disk = DiskInfo.current()
+    var memory = MemoryInfo.current()
+    var cpu: Double = 0
     private let cpuMonitor = CPUMonitor()
-    private var timer: Timer?
+    @ObservationIgnored private var timer: Timer?
 
     init() {
         _ = cpuMonitor.sample()
@@ -83,8 +84,11 @@ final class AppState: ObservableObject {
         }
     }
 
+    deinit { timer?.invalidate() }
+
     func refreshStats() {
-        disk = DiskInfo.current()
+        let current = DiskInfo.current()
+        if disk != current { disk = current }
         memory = MemoryInfo.current()
         cpu = cpuMonitor.sample()
     }
@@ -189,6 +193,7 @@ final class AppState: ObservableObject {
 
     func scanLarge() {
         guard !largeScanning else { return }
+        largeStatus = "Reading your home folder…"
         largeScanning = true
         Task.detached(priority: .userInitiated) {
             let files = LargeFiles.find { n in Task { @MainActor in self.largeStatus = "Scanned \(n.formatted()) files" } }
@@ -203,6 +208,7 @@ final class AppState: ObservableObject {
 
     func scanDuplicates() {
         guard !dupScanning else { return }
+        dupStatus = "Reading your home folder…"
         dupScanning = true
         Task.detached(priority: .userInitiated) {
             let groups = Duplicates.find { s in Task { @MainActor in self.dupStatus = s } }

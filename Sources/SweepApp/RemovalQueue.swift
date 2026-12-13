@@ -39,7 +39,7 @@ struct RemovalQueue {
 }
 
 struct QueuedItems: View {
-    @EnvironmentObject private var state: AppState
+    @Environment(AppState.self) private var state
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {

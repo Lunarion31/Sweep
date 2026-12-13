@@ -106,11 +106,14 @@ public enum Duplicates {
         var hasher = SHA256()
         var read = 0
         while true {
-            let data: Data? = autoreleasepool { try? h.read(upToCount: 1 << 20) }
-            guard let d = data, !d.isEmpty else { break }
-            hasher.update(data: d)
-            read += d.count
-            if let l = limit, read >= l { break }
+            let count = min(1 << 20, (limit ?? Int.max) - read)
+            guard count > 0 else { break }
+            do {
+                guard let data = try autoreleasepool(invoking: { try h.read(upToCount: count) }),
+                      !data.isEmpty else { break }
+                hasher.update(data: data)
+                read += data.count
+            } catch { return nil }
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
@@ -127,24 +130,62 @@ public struct FolderEntry: Identifiable, Hashable, Sendable {
 }
 
 public enum Storage {
-    /// Children of a folder with their real sizes, biggest first.
-    /// Children right away (size -1 = still measuring); `measured` is called as each size is known.
-    public static func listProgressively(_ url: URL, measured: @escaping (FolderEntry) -> Void) -> [FolderEntry] {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .contentModificationDateKey]
-        let kids = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys), options: [])) ?? []
-        let links = FS.LinkTracker()
-        let entries = kids.map { u -> FolderEntry in
-            let v = try? u.resourceValues(forKeys: keys)
-            return FolderEntry(path: u.path, size: -1, isDirectory: v?.isDirectory == true && v?.isPackage != true,
-                               modified: v?.contentModificationDate)
-        }
-        DispatchQueue.global(qos: .userInitiated).async {
-            DispatchQueue.concurrentPerform(iterations: entries.count) { i in
-                let e = entries[i]
-                measured(FolderEntry(path: e.path, size: FS.size(of: URL(fileURLWithPath: e.path), links: links), isDirectory: e.isDirectory, modified: e.modified))
+    /// Enumerate and sort off the main actor. A slow consumer only needs the newest snapshot.
+    public static func snapshots(_ url: URL) -> AsyncStream<[FolderEntry]> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { stream in
+            let task = Task.detached(priority: .userInitiated) {
+                defer { stream.finish() }
+                let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .contentModificationDateKey]
+                let children = (try? FileManager.default.contentsOfDirectory(
+                    at: url, includingPropertiesForKeys: Array(keys), options: [])) ?? []
+                var rows = [FolderEntry]()
+                rows.reserveCapacity(children.count)
+                for child in children {
+                    guard !Task.isCancelled else { return }
+                    let v = try? child.resourceValues(forKeys: keys)
+                    rows.append(FolderEntry(path: child.path, size: -1,
+                        isDirectory: v?.isDirectory == true && v?.isPackage != true,
+                        modified: v?.contentModificationDate))
+                }
+                let links = FS.LinkTracker()
+                var last = ContinuousClock.now
+                func publish() {
+                    stream.yield(rows.filter { $0.size != 0 }.sorted { $0.size > $1.size })
+                    last = .now
+                }
+                if !rows.isEmpty { stream.yield(rows) }
+                // Keep the original indices stable, even if a measured item drops out of the map.
+                await withTaskGroup(of: (Int, Int64).self) { group in
+                    var next = 0
+                    func schedule(_ index: Int) {
+                        let child = children[index]
+                        group.addTask {
+                            let size = FS.size(of: child, links: links, cancelled: { Task.isCancelled })
+                            return (index, size)
+                        }
+                    }
+                    while next < min(6, rows.count) {
+                        schedule(next)
+                        next += 1
+                    }
+                    for await (i, size) in group {
+                        guard !Task.isCancelled else { return }
+                        let row = rows[i]
+                        rows[i] = FolderEntry(path: row.path, size: size, isDirectory: row.isDirectory,
+                                              modified: row.modified)
+                        if next < rows.count {
+                            schedule(next)
+                            next += 1
+                        }
+                        // Let each map resize settle before sorting and publishing again.
+                        // The final result is always delivered immediately below.
+                        if last.duration(to: .now) >= .milliseconds(400) { publish() }
+                    }
+                }
+                if !Task.isCancelled { publish() }
             }
+            stream.onTermination = { _ in task.cancel() }
         }
-        return entries
     }
 
     public static func list(_ url: URL) -> [FolderEntry] {

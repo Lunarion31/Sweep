@@ -27,6 +27,8 @@ private struct GlassShade: View {
 }
 
 struct AppearanceSettings: View {
+  @AppStorage(LensDepth.key) private var depth = LensDepth.standard
+  @Environment(\.colorSchemeContrast) private var contrast
   @AppStorage(GlassOpacity.key) private var amount = GlassOpacity.standard
   @Environment(\.accessibilityReduceTransparency) private var opaque
 
@@ -36,9 +38,12 @@ struct AppearanceSettings: View {
         Label("Glass opacity", systemImage: "circle.lefthalf.filled")
           .font(uiFont(14, .semibold))
         Spacer()
-        Button("Reset") { amount = GlassOpacity.standard }
+        Button("Reset") {
+            amount = GlassOpacity.standard
+            depth = LensDepth.standard
+          }
           .buttonStyle(.sweep(.plain)).foregroundStyle(Theme.accent)
-          .disabled(amount == GlassOpacity.standard)
+          .disabled(amount == GlassOpacity.standard && depth == LensDepth.standard)
       }
       if opaque {
         Text("Turn off Reduce Transparency in macOS Accessibility settings to adjust the glass opacity.")
@@ -50,8 +55,19 @@ struct AppearanceSettings: View {
             .labelsHidden()
           Text("Opaque")
         }.foregroundStyle(Theme.text2)
-        Text("This applies to the sidebar, Storage Map and menu bar panel.")
+        Text("This applies to all pages, the sidebar and the menu bar panel.")
           .foregroundStyle(Theme.text2)
+        if contrast != .increased {
+          Divider()
+          Label("Sidebar lens depth", systemImage: "circle.circle")
+            .font(uiFont(14, .semibold))
+          HStack(spacing: 12) {
+            Text("Flat")
+            Slider(value: $depth, in: 0...1, step: 0.01) { Text("Sidebar lens depth") }
+              .labelsHidden()
+            Text("Deep")
+          }.foregroundStyle(Theme.text2)
+        }
       }
     }.font(uiFont(12)).card()
   }
@@ -165,8 +181,8 @@ extension View {
   }
 }
 
-/// Let the map sample the desktop without exposing unfiltered content between tiles.
-struct MapBackdrop: View {
+/// Shared desktop tint behind the main window’s title and page content.
+struct PageBackdrop: View {
   @Environment(\.accessibilityReduceTransparency) private var opaque
   @Environment(\.colorSchemeContrast) private var contrast
   var body: some View {

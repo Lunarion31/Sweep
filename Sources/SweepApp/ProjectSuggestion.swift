@@ -17,7 +17,7 @@ extension AppState {
 }
 
 struct ProjectSuggestion: View {
-    @EnvironmentObject private var state: AppState
+    @Environment(AppState.self) private var state
     @AppStorage("suggestProjectCleanup") private var enabled = true
     @State private var matches: [FolderEntry] = []
     @State private var review: ProjectReview?
@@ -86,7 +86,7 @@ private struct ProjectReview: Identifiable {
 }
 
 struct ProjectReviewSheet: View {
-    @EnvironmentObject private var state: AppState
+    @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @State private var picked: Set<String> = []
     let items: [FolderEntry]

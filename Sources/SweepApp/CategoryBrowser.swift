@@ -5,7 +5,7 @@ import SweepCore
 struct CategoryBrowser: View {
     let group: UsageGroup
     var reviewQueue: () -> Void = {}
-    @EnvironmentObject private var state: AppState
+    @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @State private var stack: [URL] = []
     @State private var cache: [URL: Breakdown.Listing] = [:]

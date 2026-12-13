@@ -121,7 +121,8 @@ struct BarSegment: Identifiable, Equatable {
     let bytes: Int64
 }
 
-/// Holds the flying particles. Drawn by `ParticleBar`; not observed, so updates don't re-render SwiftUI.
+/// Only the start and end of a burst wake SwiftUI. The canvas owns individual frames.
+@Observable
 final class ParticleField {
     struct Particle {
         var x: CGFloat, y: CGFloat, vx: CGFloat, vy: CGFloat, size: CGFloat
@@ -129,11 +130,26 @@ final class ParticleField {
         let born: Date
         let life: Double
     }
-    var particles: [Particle] = []
-    var pending: [(id: String, fraction: Double)] = []
+    @ObservationIgnored var lastRanges: [String: Range<Int>] = [:]
+    @ObservationIgnored var particles: [Particle] = []
+    @ObservationIgnored var pending: [(id: String, fraction: Double)] = []
+
+    private(set) var active = false
+    @ObservationIgnored private var stop: Task<Void, Never>?
 
     /// Dissolve the right-hand `fraction` of a segment's blocks.
-    func dissolve(_ id: String, fraction: Double) { pending.append((id, min(1, max(0.02, fraction)))) }
+    @MainActor func dissolve(_ id: String, fraction: Double) {
+        pending.append((id, min(1, max(0.02, fraction))))
+        active = true
+        stop?.cancel()
+        stop = Task { [weak self] in
+            // Longest lifetime plus the staggered start is under 2.6 seconds.
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            self?.particles.removeAll()
+            self?.pending.removeAll()
+            self?.active = false
+        }
+    }
 }
 
 struct ParticleBar: View {
@@ -141,13 +157,15 @@ struct ParticleBar: View {
     let capacity: Int64
     var highlighted: String? = nil
     var scanning = false
-    var cell: CGFloat = 4
-    var gap: CGFloat = 0.75
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var cell: CGFloat = 4.5
+    var gap: CGFloat = 1.5
     var field: ParticleField? = nil
     private let overflow: CGFloat = 36  // room above the bar for particles to drift into
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24)) { tl in
+        let moving = scanning || highlighted != nil || field?.active == true
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion || !moving)) { tl in
             Canvas { ctx, size in draw(ctx, size: size, now: tl.date) }
         }
         .padding(.top, -overflow)
@@ -160,90 +178,123 @@ struct ParticleBar: View {
         return Double(h % 1000) / 1000
     }
 
-    private func draw(_ ctx: GraphicsContext, size: CGSize, now: Date) {
-        let pad: CGFloat = 4
-        let area = CGRect(x: pad, y: overflow + pad, width: size.width - pad * 2, height: size.height - overflow - pad * 2)
-        let step = cell + gap
-        let cols = max(1, Int((area.width + gap) / step))
-        let rows = max(1, Int((area.height + gap) / step))
-        let t = now.timeIntervalSinceReferenceDate
-        let perCol = Double(max(capacity, 1)) / Double(cols)
-
-        // Round cumulative boundaries so several small groups never inflate the used total.
-        var ranges: [(seg: BarSegment, range: Range<Int>)] = []
-        var col = 0
-        var running: Int64 = 0
-        for segment in segments where segment.id != Breakdown.otherID {
-            running += segment.bytes
-            let end = min(cols, Int((Double(running) / perCol).rounded()))
-            if end > col { ranges.append((segment, col..<end)) }
-            col = end
+    // Quantize cumulative boundaries once so drawing and pointer hit testing agree.
+    func bands(columns: Int) -> [String: Range<Int>] {
+        guard capacity > 0 else { return [:] }
+        var result = [String: Range<Int>]()
+        var total: Int64 = 0
+        var start = 0
+        for segment in segments {
+            total += min(capacity - total, max(0, segment.bytes))
+            let end = Int((Double(total) / Double(capacity) * Double(columns)).rounded())
+            if end > start { result[segment.id] = start..<end }
+            start = end
         }
-        let other = segments.first { $0.id == Breakdown.otherID }
-        let usedEnd = min(cols, Int((Double(running + (other?.bytes ?? 0)) / perCol).rounded()))
-        let otherRange = col..<usedEnd
+        return result
+    }
+
+    private func columns(_ width: CGFloat) -> Int {
+        max(1, Int((width / (cell + gap)).rounded()))
+    }
+
+    func category(at x: CGFloat, width: CGFloat) -> String? {
+        guard x >= 0, x < width else { return nil }
+        let count = columns(width)
+        let index = Int(x / width * CGFloat(count))
+        return bands(columns: count).first { $0.value.contains(index) }?.key
+    }
+
+    private func draw(_ ctx: GraphicsContext, size: CGSize, now: Date) {
+        let area = CGRect(x: 0, y: overflow, width: size.width, height: size.height - overflow)
+        guard area.width > 0, area.height > 0 else { return }
+        let cols = columns(area.width)
+        let rows = max(1, Int((area.height / (cell + gap)).rounded()))
+        let dx = area.width / CGFloat(cols), dy = area.height / CGFloat(rows)
+        let ranges = bands(columns: cols)
+        let end = ranges.values.map(\.upperBound).max() ?? 0
+        let t = reduceMotion ? 0 : now.timeIntervalSinceReferenceDate
+        let track = Path(roundedRect: area, cornerRadius: min(10, area.height / 5))
+        var grid = ctx
+        grid.clip(to: track)
+        grid.fill(track, with: .color(.black.opacity(0.18)))
 
         func rect(_ c: Int, _ r: Int) -> CGRect {
-            CGRect(x: area.minX + CGFloat(c) * step, y: area.minY + CGFloat(r) * step, width: cell, height: cell)
+            CGRect(x: CGFloat(c) * dx + gap / 2, y: area.minY + CGFloat(r) * dy + gap / 2,
+                   width: max(0, dx - gap), height: max(0, dy - gap))
         }
-        func blockRect(_ range: Range<Int>) -> CGRect {
-            CGRect(x: area.minX + CGFloat(range.lowerBound) * step - 2.5, y: area.minY - 2.5,
-                   width: CGFloat(range.count) * step - gap + 5, height: CGFloat(rows) * step - gap + 5)
+        var free = Path()
+        for c in end..<cols {
+            for r in 0..<rows { free.addRect(rect(c, r).insetBy(dx: cell * 0.14, dy: cell * 0.14)) }
         }
+        grid.fill(free, with: .color(.white.opacity(0.035)))
 
-        // Free space and the gaps between blocks
-        for c in 0..<cols where !ranges.contains(where: { $0.range.contains(c) }) && !otherRange.contains(c) {
-            for r in 0..<rows { ctx.fill(Path(rect(c, r)), with: .color(.white.opacity(0.035))) }
-        }
-
-        // System & other: quiet grey texture
-        if let other {
-            let lit = highlighted == other.id
+        for segment in segments {
+            guard let range = ranges[segment.id] else { continue }
+            let color = Theme.color(segment.id)
+            let lit = highlighted == segment.id
             let dim = highlighted != nil && !lit
-            for c in otherRange {
+            let box = CGRect(x: CGFloat(range.lowerBound) * dx, y: area.minY,
+                             width: CGFloat(range.count) * dx, height: area.height)
+            let outline = Path(box)
+            var layer = grid
+            layer.opacity = dim ? 0.29 : 1
+            layer.clip(to: outline)
+            let edge = color.opacity(lit ? 0.56 : 0.31)
+            layer.fill(outline, with: .linearGradient(Gradient(stops: [
+                .init(color: edge, location: 0),
+                .init(color: color.opacity(lit ? 0.25 : 0.105), location: 0.16),
+                .init(color: color.opacity(lit ? 0.19 : 0.075), location: 0.75),
+                .init(color: edge, location: 1)
+            ]), startPoint: box.origin, endPoint: CGPoint(x: box.minX, y: box.maxY)))
+
+            // Batch the dots into brightness levels. A few catch the light as the wave passes.
+            var dots = Array(repeating: Path(), count: 12)
+            for c in range {
+                let wave = sin(t * 1.7 - Double(c) * 0.13)
                 for r in 0..<rows {
                     let h = hash(c, r)
-                    let a = (lit ? 0.42 : (dim ? 0.06 : 0.13)) + 0.05 * sin(t * 0.8 + h * 6.283)
-                    ctx.fill(Path(rect(c, r)), with: .color(.white.opacity(a)))
+                    let flicker = 0.5 + 0.5 * sin(t * (1.1 + h) + hash(r + 9, c) * 6.28)
+                    let rim = min(r, rows - 1 - r)
+                    let sparkle = pow(h, 5) * (0.38 + 0.75 * flicker)
+                    let value = 0.06 + sparkle + 0.06 * wave + (rim == 0 ? 0.6 : rim == 1 ? 0.14 : 0)
+                    let level = min(11, Int(value * 11))
+                    let inset = cell * (0.18 - 0.012 * Double(level))
+                    dots[level].addRoundedRect(in: rect(c, r).insetBy(dx: inset, dy: inset),
+                                                cornerSize: CGSize(width: 0.7, height: 0.7))
                 }
             }
-        }
-
-        // Named blocks: square, flush, glowing cells
-        for (seg, range) in ranges {
-            let color = Theme.color(seg.id)
-            let dim = highlighted != nil && highlighted != seg.id
-            let lit = highlighted == seg.id
-            // One glow per block: cells are drawn into a layer, then the layer gets the shadow.
-            ctx.drawLayer { layer in
-                layer.addFilter(.shadow(color: color.opacity(dim ? 0 : (lit ? 0.95 : 0.65)), radius: lit ? 10 : 6))
-                for c in range {
-                    for r in 0..<rows {
-                        let h = hash(c, r)
-                        let twinkle = 0.5 + 0.5 * sin(t * (0.9 + h * 1.4) + h * 6.283)
-                        let a = dim ? 0.12 : (lit ? 0.85 + 0.15 * twinkle : 0.55 + 0.4 * twinkle)
-                        layer.fill(Path(rect(c, r)), with: .color(color.opacity(a)))
-                    }
-                }
+            for (index, path) in dots.enumerated() {
+                let alpha = 0.10 + Double(index) * 0.08
+                layer.fill(path, with: .color(color.opacity(min(1, alpha * (lit ? 1.65 : 1)))))
+                if index >= 9 { layer.fill(path, with: .color(.white.opacity(lit ? 0.6 : 0.32))) }
+            }
+            layer.stroke(outline, with: .color(color.opacity(lit ? 1 : 0.74)), lineWidth: 1.6)
+            if !dim {
+                var glow = ctx
+                glow.addFilter(.blur(radius: lit ? 7 : 4))
+                glow.stroke(track.intersection(outline), with: .color(color.opacity(lit ? 0.85 : 0.45)), lineWidth: lit ? 5 : 2)
             }
         }
-        col = usedEnd
-
-        // Scanning front: a shimmering column right after the last measured block.
-        if scanning && col < cols {
-            for r in 0..<rows {
-                let a = 0.25 + 0.6 * abs(sin(t * 7 + Double(r) * 0.7))
-                var g = ctx
-                g.addFilter(.shadow(color: .white.opacity(0.6), radius: 4))
-                g.fill(Path(roundedRect: rect(col, r), cornerRadius: 0), with: .color(.white.opacity(a)))
-            }
+        grid.stroke(track, with: .color(.white.opacity(0.13)), lineWidth: 1.5)
+        if scanning && end > 0 {
+            let front = CGFloat(end) * dx
+            let radius = min(area.height, 72)
+            let center = CGPoint(x: front, y: area.midY + sin(t * 4) * area.height * 0.27)
+            grid.fill(Path(CGRect(x: 0, y: area.minY, width: front, height: area.height)),
+                      with: .radialGradient(Gradient(colors: [.white.opacity(0.94), .white.opacity(0.36), .clear]),
+                                            center: center, startRadius: 0, endRadius: radius))
         }
 
         guard let field else { return }
-
+        defer { field.lastRanges = ranges }
+        if reduceMotion {
+            field.pending.removeAll()
+            field.particles.removeAll()
+            return
+        }
         // Turn dissolve requests into particles.
         for req in field.pending {
-            guard let (_, range) = ranges.first(where: { $0.seg.id == req.id }) else { continue }
+            guard let range = field.lastRanges[req.id] ?? ranges[req.id] else { continue }
             let n = max(1, Int((Double(range.count) * req.fraction).rounded()))
             let color = Theme.color(req.id)
             for c in (range.upperBound - n)..<range.upperBound {
@@ -252,7 +303,7 @@ struct ParticleBar: View {
                     let rc = rect(c, r)
                     field.particles.append(.init(x: rc.minX, y: rc.minY, vx: CGFloat(h - 0.5) * 50,
                                                  vy: -CGFloat(25 + h * 70), size: cell, color: color,
-                                                 born: now.addingTimeInterval(h * 0.45 + Double(range.upperBound - c) * 0.01),
+                                                 born: now.addingTimeInterval(h * 0.45 + Double(range.upperBound - c) / Double(range.count) * 0.32),
                                                  life: 0.9 + h * 0.9))
                 }
             }
@@ -459,12 +510,15 @@ struct HoldButton: View {
 struct Counter: View {
     let bytes: Int64
     var size: CGFloat = 30
+    var fullSizeUnit = false
     var body: some View {
         let parts = FS.format(bytes).split(separator: " ")
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(String(parts.first ?? "0")).font(uiFont(size, .semibold)).monospacedDigit()
                 .contentTransition(.numericText(value: Double(bytes)))
-            Text(String(parts.dropFirst().joined(separator: " "))).font(mono(size * 0.58, .bold)).foregroundStyle(Theme.text2)
+            Text(parts.dropFirst().joined(separator: " "))
+                .font(fullSizeUnit ? uiFont(size, .medium) : mono(size * 0.58, .bold))
+                .foregroundStyle(fullSizeUnit ? Color.primary : Theme.text2)
         }
         .animation(.snappy(duration: 0.6), value: bytes)
     }

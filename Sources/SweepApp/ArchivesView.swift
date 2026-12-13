@@ -45,7 +45,7 @@ struct ArchiveLibrary {
 }
 
 struct ArchivesView: View {
-    @EnvironmentObject private var state: AppState
+    @Environment(AppState.self) private var state
     @Environment(\.scenePhase) private var scenePhase
     @State private var query = ""
     @State private var refresh = UUID()
@@ -68,11 +68,9 @@ struct ArchivesView: View {
             }
             if let warning = state.archives.warning { Text(warning).foregroundStyle(Theme.review) }
             if records.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "archivebox").font(.system(size: 36)).foregroundStyle(Theme.accent)
-                    Text("No archives yet").font(uiFont(19, .semibold))
-                    Button("New archive", systemImage: "doc.zipper", action: compress)
-                }.frame(maxWidth: .infinity, minHeight: 240).card()
+                ScanStart(kind: .archives, title: "No archives yet",
+                          detail: "Archives you create in Sweep will appear here.",
+                          button: "New archive", action: compress)
             } else if matches.isEmpty {
                 EmptyCard(symbol: "magnifyingglass", title: "No matching archives")
             } else {
@@ -84,7 +82,7 @@ struct ArchivesView: View {
                     }
                 }
             }
-            Spacer(minLength: 0)
+            if !records.isEmpty { Spacer(minLength: 0) }
         }
         .padding(.horizontal, 28).padding(.bottom, 20).font(uiFont(12))
         .onChange(of: scenePhase) { _, phase in if phase == .active { refresh = UUID() } }

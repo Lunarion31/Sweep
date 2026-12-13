@@ -99,12 +99,17 @@ public enum Breakdown {
             var total: Int64 = 0
             var partial = false
             var entries: [FolderEntry] = []
+            var lastProgress = ContinuousClock.now
             for location in locations where location.id == g.id {
                 let base = total
                 total += FS.size(of: location.url, links: links, onError: { error in
                     // Missing optional folders are normal. Access failures leave an incomplete estimate.
                     if (error as? CocoaError)?.code != .fileReadNoSuchFile { partial = true }
-                }, tick: { p, running in update(g.id, base + running, p, false) })
+                }, tick: { p, running in
+                    guard lastProgress.duration(to: .now) >= .milliseconds(100) else { return }
+                    lastProgress = .now
+                    update(g.id, base + running, p, false)
+                })
                 if total > base { entries.append(entry(location.url, size: total - base)) }
             }
             onEntries(g.id, entries.sorted { $0.size > $1.size })

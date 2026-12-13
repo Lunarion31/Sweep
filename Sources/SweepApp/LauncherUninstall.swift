@@ -21,7 +21,7 @@ extension AppState {
 
 /// Shown wherever a launcher-managed folder could be removed by hand.
 struct LauncherButton: View {
-    @EnvironmentObject private var state: AppState
+    @Environment(AppState.self) private var state
     let install: ManagedInstall
     var body: some View {
         Button("Uninstall in \(install.launcher.name)", systemImage: "arrow.up.forward.app") {

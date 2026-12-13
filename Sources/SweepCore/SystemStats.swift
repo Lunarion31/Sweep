@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-public struct DiskInfo: Sendable {
+public struct DiskInfo: Sendable, Equatable {
     public var name: String
     public var total: Int64
     public var free: Int64

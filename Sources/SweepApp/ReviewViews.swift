@@ -79,13 +79,14 @@ struct SmartSettings: View {
 struct ReviewButton: View {
     let file: FoundFile
     var duplicate = false
+    var compact = false
     @AppStorage("smartRemovals") private var enabled = true
     @State private var showing = false
 
     var body: some View {
         if enabled {
             Button("Review", systemImage: "sparkle.magnifyingglass") { showing = true }
-                .buttonStyle(.sweep(size: .small, fill: true)).accessibilityLabel("Review " + file.name)
+                .buttonStyle(.sweep(size: .small, fill: !compact)).accessibilityLabel("Review " + file.name)
                 .sheet(isPresented: $showing) {
                     ReviewSheet(file: file, duplicate: duplicate, context: FileContext(file: file, duplicate: duplicate))
                 }
