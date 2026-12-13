@@ -5,6 +5,11 @@
 **A free, native Mac cleaner and storage monitor.**<br>
 See what's using your disk, clear what's safe, and never lose something you meant to keep.
 
+[**Download for Mac**](https://github.com/Lunarion31/Sweep/releases/latest) · macOS 14 or later · Apple silicon and Intel · Free and open source
+
+[![Latest release](https://img.shields.io/github/v/release/Lunarion31/Sweep?label=release)](https://github.com/Lunarion31/Sweep/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+
 ![Sweep's Clean Up screen](Previews/Cleanup.png)
 
 </div>
@@ -19,15 +24,24 @@ See what's using your disk, clear what's safe, and never lose something you mean
 
 ## Install
 
-Requires macOS 14 or later and Xcode (Swift 5.9 or later).
+1. Download **Sweep-x.y.z.dmg** from the [latest release](https://github.com/Lunarion31/Sweep/releases/latest).
+2. Open it and drag **Sweep** into **Applications**.
+3. Open Sweep. Press ⌥⌘S anytime to bring it back.
+
+**If macOS says it can't verify Sweep:** Sweep isn't notarized by Apple yet. Click **Done**, then open **System Settings › Privacy & Security**, scroll down and click **Open Anyway** next to the Sweep message. You only need to do this once.
+
+**Optional:** give Sweep Full Disk Access in **System Settings › Privacy & Security** so it can measure protected folders such as iPhone backups.
+
+### Build from source
+
+Requires Xcode 26 or later.
 
 ```bash
 git clone https://github.com/Lunarion31/Sweep.git
 cd Sweep
-./build.sh
+scripts/build.sh        # makes Sweep.app
+scripts/make-dmg.sh     # makes dist/Sweep-<version>.dmg
 ```
-
-Then drag `Sweep.app` into Applications.
 
 ## Features
 
@@ -124,6 +138,10 @@ Add `--json` to `scan`, `clean` or `history` for scripting.
 - Without Full Disk Access, some locations (such as iPhone backups) show as *no access*.
 - Save detection is based on names and locations. It can't open archives or confirm cloud backups, so check those yourself before removing game data.
 
+## Contributing
+
+Bug reports and ideas are welcome in [Issues](https://github.com/Lunarion31/Sweep/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) to build, test and release, and [CHANGELOG.md](CHANGELOG.md) for what's new.
+
 ## License
 
-The bundled Space Grotesk and JetBrains Mono fonts are under the SIL Open Font License; see [Fonts](Fonts/).
+Sweep is free software under the [GNU General Public License v3.0](LICENSE). The bundled Space Grotesk and JetBrains Mono fonts are under the SIL Open Font License; see [Fonts](Fonts/).

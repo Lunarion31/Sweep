@@ -1,0 +1,10 @@
+name: Feature request
+description: Suggest something Sweep should recognize or do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Sweep to do?
+      description: For a new folder or launcher, include where it lives and which app creates it.
+    validations: { required: true }

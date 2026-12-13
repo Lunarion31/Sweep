@@ -1,9 +1,14 @@
 #!/bin/bash
 # Builds Sweep.app (menu bar + window app) with the `sweep` CLI inside it.
+# Universal (Apple silicon + Intel). Set ARCHS="arm64" for a faster local build.
 set -euo pipefail
-cd "$(dirname "$0")"
-swift build -c release
-BIN=$(swift build -c release --show-bin-path)
+cd "$(dirname "$0")/.."
+VERSION=$(cat VERSION)
+BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+ARCH_FLAGS=()
+for a in ${ARCHS:-arm64 x86_64}; do ARCH_FLAGS+=(--arch "$a"); done
+swift build -c release "${ARCH_FLAGS[@]}"
+BIN=$(swift build -c release "${ARCH_FLAGS[@]}" --show-bin-path)
 mkdir -p .build/Sweep.iconset
 swiftc -target "$(uname -m)-apple-macos14.0" Sources/SweepApp/Mark.swift Tools/Icon.swift -o .build/icon-renderer
 .build/icon-renderer
@@ -25,12 +30,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>local.sweep</string>
   <key>CFBundleExecutable</key><string>Sweep</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>ATSApplicationFontsPath</key><string>Fonts</string>
+  <key>NSHumanReadableCopyright</key><string>© $(date +%Y) Lunarion31. GPL-3.0.</string>
 </dict></plist>
 PLIST
 # Stable designated requirement, so macOS keeps privacy permissions across rebuilds.

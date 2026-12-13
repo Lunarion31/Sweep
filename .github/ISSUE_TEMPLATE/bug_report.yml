@@ -1,0 +1,23 @@
+name: Bug report
+description: Something in Sweep isn't working
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead. Screenshots help.
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Sweep version
+      description: Sweep › About Sweep
+      placeholder: "1.0.0"
+    validations: { required: true }
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "macOS 26.1, Apple silicon"
+    validations: { required: true }

@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
+
+## [1.0.0] - 2026-12-13
+
+First public release.
+
+- Clean Up for app caches, logs, Xcode and simulator data, and package manager caches, with safe and review-only categories
+- Recognizes old build and dependency folders from about 20 ecosystems, confirmed by each project's own files
+- Recognizes games and bottles from Steam, CrossOver, Obelisk, Prism Launcher, Heroic and Whisky, with Uninstall in the launcher
+- Storage Map, Large Files, Duplicates, Compress with 7-Zip, and Archives history
+- Smart Removals: a local check for game saves and backups before anything goes to the Trash, plus an optional NVIDIA review
+- Recently Removed with Put Back, a menu bar app, the `sweep` CLI and a ⌥⌘S shortcut

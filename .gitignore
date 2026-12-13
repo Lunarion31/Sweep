@@ -1,3 +1,4 @@
 .build/
 Sweep.app/
+dist/
 .DS_Store
