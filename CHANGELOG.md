@@ -2,7 +2,7 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [1.1.1] - 2026-12-13
 
 - Ask an AI uses OpenRouter instead of NVIDIA's API. A key saved in 1.1.0 or earlier carries over.
 
