@@ -36,6 +36,26 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>ATSApplicationFontsPath</key><string>Fonts</string>
+  <key>CFBundleDocumentTypes</key><array><dict>
+    <key>CFBundleTypeName</key><string>Item</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>None</string>
+    <key>LSItemContentTypes</key><array><string>public.item</string><string>public.folder</string><string>com.apple.application-bundle</string></array>
+  </dict></array>
+  <key>NSServices</key><array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Review with Sweep</string></dict>
+      <key>NSMessage</key><string>reviewFiles</string>
+      <key>NSSendFileTypes</key><array><string>public.item</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Uninstall with Sweep</string></dict>
+      <key>NSMessage</key><string>uninstallApp</string>
+      <key>NSSendFileTypes</key><array><string>com.apple.application-bundle</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+  </array>
   <key>NSHumanReadableCopyright</key><string>© $(date +%Y) Lunarion31. GPL-3.0.</string>
 </dict></plist>
 PLIST

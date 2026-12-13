@@ -13,6 +13,25 @@ struct Banner: Identifiable {
 final class AppState {
     var showSettings = false
     var archiveRequest: URL?
+    /// Asks the main window to open a tool, from Services, the Dock or the menu bar.
+    var route: Route?
+    let smart = SmartCleanup()
+    let uninstaller = Uninstaller()
+
+    enum Route: Equatable {
+        case smart([URL])
+        case uninstall(String?)
+    }
+
+    /// Opens files from anywhere: apps go to the uninstaller, everything else to Smart Cleanup.
+    func open(_ urls: [URL]) {
+        let apps = urls.filter { $0.pathExtension == "app" }
+        if apps.count == urls.count, let app = apps.first {
+            route = .uninstall(app.path)
+        } else if !urls.isEmpty {
+            route = .smart(urls)
+        }
+    }
     let archive = ArchiveJob()
     var archives = ArchiveLibrary()
 
@@ -255,6 +274,8 @@ final class AppState {
     /// Drop removed paths (and anything inside them) from every list.
     private func forget(_ paths: Set<String>) {
         queue.forget(paths)
+        smart.forget(paths)
+        uninstaller.forget(paths)
         func gone(_ p: String) -> Bool { paths.contains(p) || paths.contains { p.hasPrefix($0 + "/") } }
         categories = categories.map { var c = $0; c.items.removeAll { gone($0.path) }; return c }
         selected = selected.filter { !gone($0) }

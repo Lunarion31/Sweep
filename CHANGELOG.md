@@ -2,6 +2,13 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.2.0] - 2026-12-13
+
+- Smart Cleanup sorts Downloads, Desktop, big files and leftovers from removed apps into Looks like trash, You can probably delete, Your call, Looks important and Belongs to an app. Ask an AI to explain each item and say which app it's for
+- Uninstall Apps removes an app together with its settings, caches, containers, logs and login items, and finds leftovers from apps you already removed
+- Review files or uninstall apps from anywhere: Finder's Services menu, dropping on the Dock icon, the menu bar panel, ⌘O and ⇧⌘U
+- Storage Map updates more smoothly, scanning is faster, and the glass look is refreshed
+
 ## [1.1.4] - 2026-12-13
 
 - Buttons share one look across the app, on Liquid Glass where available, with solid versions for Reduce Transparency and older macOS

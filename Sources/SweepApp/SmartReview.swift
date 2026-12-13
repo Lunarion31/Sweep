@@ -191,6 +191,23 @@ enum AIReview {
         try await send(facts: QueueFinding.payload(findings, names: names), paths: findings.map(\.id), queue: true)
     }
 
+    /// Any one-shot request: a system prompt, untrusted facts, and the paths they describe.
+    static func complete(system: String, facts: String, paths: [String], maxTokens: Int) async throws -> String {
+        guard !paths.contains(where: NeverTouch.shared.isExcluded) else { throw ReviewError.protectedFile }
+        guard let key = try ReviewKey.read() else { throw ReviewError.key }
+        try Task.checkCancellation()
+        var request = try request(facts: facts, key: key, queue: true)
+        request.timeoutInterval = 90
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "model": model, "stream": false, "max_tokens": maxTokens, "reasoning": ["enabled": false],
+            "messages": [["role": "system", "content": system], ["role": "user", "content": facts]],
+        ])
+        let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: request)
+        return try decode(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
     private static func send(facts: String, paths: [String], queue: Bool) async throws -> String {
         guard !paths.contains(where: NeverTouch.shared.isExcluded) else { throw ReviewError.protectedFile }
         guard let key = try ReviewKey.read() else { throw ReviewError.key }

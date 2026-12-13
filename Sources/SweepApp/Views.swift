@@ -2,13 +2,15 @@ import SwiftUI
 import SweepCore
 
 enum Tool: String, CaseIterable, Identifiable {
-    case cleanUp = "Clean Up", large = "Large Files", duplicates = "Duplicates", storage = "Storage Map"
+    case cleanUp = "Clean Up", smart = "Smart Cleanup", apps = "Uninstall Apps", large = "Large Files", duplicates = "Duplicates", storage = "Storage Map"
     case compress = "Compress", archives = "Archives"
     case history = "Recently Removed", settings = "Settings"
     var id: String { rawValue }
     var icon: String {
         switch self {
         case .cleanUp: "sparkles"
+        case .smart: "scan-eye"
+        case .apps: "app-window"
         case .large: "file-archive"
         case .duplicates: "copy"
         case .storage: "layout-grid"
@@ -132,6 +134,8 @@ struct MainView: View {
                 }.padding(.horizontal,28).padding(.top,10).padding(.bottom,18)
                 switch tool ?? .cleanUp {
                 case .cleanUp: CleanUpView()
+                case .smart: SmartCleanupView()
+                case .apps: UninstallerView()
                 case .large: LargeFilesView()
                 case .duplicates: DuplicatesView()
                 case .storage: StorageView { tool = .cleanUp }
@@ -154,6 +158,20 @@ struct MainView: View {
                 state.archiveRequest = nil
                 tool = .compress
             }
+        }
+        .onChange(of: state.route, initial: true) { _, route in
+            switch route {
+            case .smart(let urls)?:
+                tool = .smart
+                state.smart.scan(urls)
+            case .uninstall(let path)?:
+                tool = .apps
+                if let path {
+                    if state.uninstaller.loaded { state.uninstaller.open(path) } else { state.uninstaller.load(select: path) }
+                }
+            case nil: return
+            }
+            state.route = nil
         }
         .onChange(of: state.showSettings, initial: true) { _, requested in
             if requested {
@@ -757,6 +775,16 @@ struct MenuPanel: View {
                 Counter(bytes:state.disk.free,size:28)
                 Text("free of " + FS.format(state.disk.total)).font(uiFont(12)).foregroundStyle(.white.opacity(0.78))
                 Spacer()
+                HStack(spacing: 6) {
+                    Button("Smart Cleanup", systemImage: "sparkles") {
+                        NSApp.activate(ignoringOtherApps:true); openWindow(id:"main")
+                        state.route = .smart([])
+                    }.help("Smart Cleanup")
+                    Button("Uninstall an app", systemImage: "app.badge") {
+                        NSApp.activate(ignoringOtherApps:true); openWindow(id:"main")
+                        state.route = .uninstall(nil)
+                    }.help("Uninstall an app")
+                }.buttonStyle(.sweep(.icon))
                 Button {
                     NSApp.activate(ignoringOtherApps:true)
                     openWindow(id:"main")
@@ -830,6 +858,8 @@ struct Sidebar: View {
             }.padding(.leading,10).padding(.top,14).padding(.bottom,26)
             Text("TOOLS").font(uiFont(10,.semibold)).tracking(1.4).foregroundStyle(Theme.text3).padding(.leading,12).padding(.bottom,4)
             row(.cleanUp,badge:nil)
+            row(.smart,badge:nil)
+            row(.apps,badge:nil)
             row(.large,badge:state.largeScanned ? String(state.largeFiles.count) : nil)
             row(.duplicates,badge:state.dupScanned ? String(state.dupGroups.count) : nil)
             row(.storage,badge:nil)

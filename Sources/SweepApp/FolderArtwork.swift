@@ -4,7 +4,7 @@ import SwiftUI
 /// of the paper behind the cover can be diffused independently.
 struct FolderArtwork: View {
     enum Kind {
-        case large, duplicates, compress, archives, history
+        case large, duplicates, compress, archives, history, smart, apps
         var color: Color {
             switch self {
             case .large: Theme.color("documents")
@@ -12,6 +12,8 @@ struct FolderArtwork: View {
             case .compress: Theme.ember
             case .archives: Theme.color("music")
             case .history: Theme.safe
+            case .smart: Color(hex: 0x76BFFF)
+            case .apps: Theme.color("apps")
             }
         }
         var symbol: String {
@@ -21,6 +23,8 @@ struct FolderArtwork: View {
             case .compress: "arrow.down.right.and.arrow.up.left"
             case .archives: "archivebox"
             case .history: "clock.arrow.circlepath"
+            case .smart: "sparkles"
+            case .apps: "app.badge"
             }
         }
     }

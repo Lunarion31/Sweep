@@ -23,6 +23,12 @@ struct SweepApp: App {
                     UpdateController.shared.check()
                 }
             }
+            CommandGroup(replacing: .newItem) {
+                Button("Review Files with AI…") { AppDelegate.chooseAndOpen(apps: false) }
+                    .keyboardShortcut("o", modifiers: .command)
+                Button("Uninstall an App…") { AppDelegate.chooseAndOpen(apps: true) }
+                    .keyboardShortcut("u", modifiers: [.command, .shift])
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") {
                     state.showSettings = true
@@ -41,8 +47,52 @@ struct SweepApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Set once the UI exists; files opened earlier wait in `pending`.
+    @MainActor static var state: AppState? {
+        didSet { if let state, !pending.isEmpty { state.open(pending); pending = [] } }
+    }
+    @MainActor private static var pending: [URL] = []
+
+    /// Files dropped on the Dock icon, opened with Sweep, or sent from the Services menu.
+    @MainActor static func open(_ urls: [URL]) {
+        HotKey.action?()
+        if let state { state.open(urls) } else { pending += urls }
+    }
+
+    @MainActor static func chooseAndOpen(apps: Bool) {
+        HotKey.action?()
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = !apps
+        panel.canChooseDirectories = !apps
+        panel.prompt = apps ? "Uninstall" : "Review"
+        if apps {
+            panel.allowedContentTypes = [.applicationBundle]
+            panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        }
+        if panel.runModal() == .OK { open(panel.urls) }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Task { @MainActor in AppDelegate.open(urls) }
+    }
+
+    // Services menu: Finder › right-click › Services (or Quick Actions).
+    @objc func reviewFiles(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>?) {
+        let urls = (pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        Task { @MainActor in AppDelegate.open(urls) }
+    }
+
+    @objc func uninstallApp(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>?) {
+        let urls = (pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        Task { @MainActor in
+            if let app = urls.first(where: { $0.pathExtension == "app" }) { AppDelegate.open([app]) }
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
         HotKey.register()
         Task { @MainActor in UpdateController.shared.checkInBackground() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
@@ -65,6 +115,7 @@ struct MenuLabel: View {
             Text(FS.format(state.disk.free))
         }
         .onAppear {
+            AppDelegate.state = state
             HotKey.action = {
                 NSApp.activate(ignoringOtherApps: true)
                 openWindow(id: "main")
