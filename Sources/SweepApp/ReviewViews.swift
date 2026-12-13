@@ -144,7 +144,7 @@ private struct ReviewSheet: View {
                             .onChange(of: includeName) { _, _ in result = nil; issue = nil }
                         if let result {
                             Text("The AI’s suggestion may be wrong. Check the file first.").foregroundStyle(Theme.review)
-                            Text(verbatim: result).textSelection(.enabled)
+                            AIText(text: result)
                         } else if job != nil {
                             HStack { ProgressView().controlSize(.small); Text("Reviewing metadata…") }
                         } else {

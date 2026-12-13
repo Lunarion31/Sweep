@@ -123,7 +123,11 @@ struct QueueReviewSheet: View {
                 }
             }
             if let answer {
-                Text(verbatim: answer).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if let verdict = AIVerdict.parse(answer) {
+                    AIVerdictView(verdict: verdict, findings: items)
+                } else {
+                    AIText(text: answer)
+                }
                 Text("The AI may miss something. Review the items below before continuing.").foregroundStyle(Theme.review)
             } else {
                 Text("The AI receives each item’s category, size, type and warnings when you ask. File contents, full paths and names inside folders stay on your Mac.")
