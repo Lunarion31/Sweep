@@ -93,6 +93,7 @@ public enum Breakdown {
     public static func measure(onEntries: @escaping (String, [FolderEntry]) -> Void = { _, _ in },
                                onPartial: @escaping (String) -> Void = { _ in }, update: @escaping (String, Int64, String, Bool) -> Void) {
         let locations = scanRoots(onPartial: onPartial)
+        let links = FS.LinkTracker()  // one disk bar: a hard-linked file counts in one group only
         DispatchQueue.concurrentPerform(iterations: groups.count) { i in
             let g = groups[i]
             var total: Int64 = 0
@@ -100,7 +101,7 @@ public enum Breakdown {
             var entries: [FolderEntry] = []
             for location in locations where location.id == g.id {
                 let base = total
-                total += FS.size(of: location.url, onError: { error in
+                total += FS.size(of: location.url, links: links, onError: { error in
                     // Missing optional folders are normal. Access failures leave an incomplete estimate.
                     if (error as? CocoaError)?.code != .fileReadNoSuchFile { partial = true }
                 }, tick: { p, running in update(g.id, base + running, p, false) })
@@ -151,10 +152,11 @@ public enum Breakdown {
             urls = scanRoots(onPartial: { if $0 == id { partial = true } }).filter { $0.id == id }.map(\.url)
         }
         var rows: [FolderEntry] = []
+        let links = FS.LinkTracker()
         var last = Date.distantPast
         for url in urls {
             try Task.checkCancellation()
-            let size = FS.size(of: url, onError: { error in
+            let size = FS.size(of: url, links: links, onError: { error in
                 if (error as? CocoaError)?.code != .fileReadNoSuchFile { partial = true }
             }, cancelled: { Task.isCancelled })
             if size > 0 { rows.append(entry(url, size: size)) }

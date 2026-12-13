@@ -136,7 +136,8 @@ Add `--json` to `scan`, `clean` or `history` for scripting.
 
 ## Limits
 
-- Folder sizes are allocated on-disk sizes, and volume totals come from APFS. The two use different accounting rules, so some space can't be attributed to individual files.
+- Sizes are space actually used on disk, the same as `du`: sparse files and APFS-compressed files count at their real footprint, and a file with several hard links counts once. Volume totals come from APFS, which accounts differently, so some space can't be attributed to individual files.
+- Moving something to the Trash can free less than its size. Cloned files share blocks with their copies, a hard-linked file stays on disk while another link exists, and snapshots (such as Time Machine local snapshots) keep deleted data until they expire.
 - Without Full Disk Access, some locations (such as iPhone backups) show as *no access*.
 - Save detection is based on names and locations. It can't open archives or confirm cloud backups, so check those yourself before removing game data.
 

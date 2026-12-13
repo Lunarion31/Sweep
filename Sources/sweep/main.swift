@@ -64,6 +64,7 @@ case "scan":
         let total = cats.reduce(0) { $0 + $1.total }
         let safe = cats.filter { $0.safety == .safe }.reduce(0) { $0 + $1.total }
         print("\nTotal \(FS.format(total)), of which \(FS.format(safe)) is safe. Run `sweep clean` to move the safe part to the Trash.")
+        print("Sizes are space on disk. Emptying the Trash can free less when files are cloned, hard-linked elsewhere or kept in snapshots.")
     }
 
 case "clean":
@@ -88,7 +89,7 @@ case "clean":
         printJSON(["dryRun": dryRun, "freedBytes": r.freed, "removed": r.removed.count,
                    "failed": r.failed.map { ["path": $0.path, "reason": $0.reason] }])
     } else {
-        print(dryRun ? "Dry run: would free \(FS.format(r.freed)) (\(r.removed.count) items)."
+        print(dryRun ? "Dry run: would move \(FS.format(r.freed)) on disk (\(r.removed.count) items)."
                      : "Moved \(r.removed.count) items (\(FS.format(r.freed))) to the Trash. Undo with `sweep putback last`.")
         if !r.failed.isEmpty { print("\(r.failed.count) items could not be moved (in use or no permission).") }
     }

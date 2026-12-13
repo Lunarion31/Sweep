@@ -19,31 +19,110 @@ public enum Paths {
 
 // MARK: - Sizes
 
+/// Shared disk accounting. Every size in Sweep comes from here.
+///
+/// Sizes are allocated blocks on disk (`st_blocks`, what `du` reports), so sparse files and APFS
+/// compression count at their real footprint. A file with several hard links is counted once.
+/// Clones and snapshots share blocks with other files, so moving something to the Trash can
+/// free less than its size: treat these numbers as space used, not space guaranteed back.
 public enum FS {
-    static let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isDirectoryKey, .isSymbolicLinkKey]
+    public struct Usage: Equatable, Sendable {
+        /// Blocks allocated on disk.
+        public var allocated: Int64 = 0
+        /// Sum of regular file lengths (what Finder calls "size"), for reference.
+        public var logical: Int64 = 0
+        public init(allocated: Int64 = 0, logical: Int64 = 0) { self.allocated = allocated; self.logical = logical }
+    }
 
-    /// On-disk size of a file or folder (allocated bytes, symlinks not followed).
-    /// `tick(currentPath, runningTotal)` is called every ~1500 files for live progress.
-    public static func size(of url: URL, onError: ((Error) -> Void)? = nil, cancelled: (() -> Bool)? = nil, tick: ((String, Int64) -> Void)? = nil) -> Int64 {
-        let v: URLResourceValues
-        do { v = try url.resourceValues(forKeys: keys) }
-        catch { onError?(error); return 0 }
-        if v.isSymbolicLink == true { return 0 }
-        if v.isDirectory != true { return Int64(v.totalFileAllocatedSize ?? v.fileAllocatedSize ?? 0) }
-        var total: Int64 = 0
-        var n = 0
-        guard let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: Array(keys), options: [], errorHandler: { _, error in onError?(error); return true }) else { return 0 }
-        for case let u as URL in e {
-            n += 1
-            if n % 128 == 0, cancelled?() == true { break }
-            if let tick, n % 1500 == 0 { tick(u.path, total) }
-            let rv: URLResourceValues
-            do { rv = try u.resourceValues(forKeys: keys) }
-            catch { onError?(error); continue }
-            guard rv.isDirectory != true else { continue }
-            total += Int64(rv.totalFileAllocatedSize ?? rv.fileAllocatedSize ?? 0)
+    /// Remembers hard-linked files already counted. Share one across measurements whose totals
+    /// are added together, so a file linked into two folders isn't counted twice.
+    public final class LinkTracker: @unchecked Sendable {
+        private struct ID: Hashable { let dev: Int32; let ino: UInt64 }
+        private var seen: Set<ID> = []
+        private let lock = NSLock()
+        public init() {}
+        /// True the first time this inode is seen.
+        func claim(_ st: stat) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            return seen.insert(ID(dev: st.st_dev, ino: st.st_ino)).inserted
         }
-        return total
+    }
+
+    public struct Entry {
+        public let path: String
+        /// 0 for the root passed to `walk`.
+        public let level: Int
+        public let stat: stat
+        public var isDirectory: Bool { stat.st_mode & S_IFMT == S_IFDIR }
+        public var isRegularFile: Bool { stat.st_mode & S_IFMT == S_IFREG }
+        public var isSymbolicLink: Bool { stat.st_mode & S_IFMT == S_IFLNK }
+        public var allocated: Int64 { Int64(stat.st_blocks) * 512 }
+        public var logical: Int64 { Int64(stat.st_size) }
+        public var modified: Date { Date(timeIntervalSince1970: TimeInterval(stat.st_mtimespec.tv_sec)) }
+        public var accessed: Date { Date(timeIntervalSince1970: TimeInterval(stat.st_atimespec.tv_sec)) }
+        public var name: String { (path as NSString).lastPathComponent }
+    }
+
+    public enum Step { case next, skipDescendants, stop }
+
+    /// One `lstat` per item, symlinks not followed. Directories are visited before their contents.
+    public static func walk(_ root: URL, onError: ((Error) -> Void)? = nil, visit: (Entry) -> Step) {
+        guard let path = strdup(root.path) else { return }
+        defer { free(path) }
+        var argv: [UnsafeMutablePointer<CChar>?] = [path, nil]
+        guard let fts = fts_open(&argv, FTS_PHYSICAL | FTS_NOCHDIR, nil) else {
+            onError?(error(errno)); return
+        }
+        defer { fts_close(fts) }
+        while let ent = fts_read(fts) {
+            let info = Int32(ent.pointee.fts_info)
+            if info == FTS_DP || info == FTS_DC { continue }
+            if info == FTS_DNR || info == FTS_ERR || info == FTS_NS {
+                onError?(error(ent.pointee.fts_errno))
+                if info != FTS_DNR { continue }
+            }
+            guard let st = ent.pointee.fts_statp?.pointee else { continue }
+            let entry = Entry(path: String(cString: ent.pointee.fts_path), level: Int(ent.pointee.fts_level), stat: st)
+            switch visit(entry) {
+            case .next: break
+            case .skipDescendants: fts_set(fts, ent, FTS_SKIP)
+            case .stop: return
+            }
+        }
+    }
+
+    private static func error(_ code: Int32) -> Error {
+        switch code {
+        case ENOENT, ENOTDIR: CocoaError(.fileReadNoSuchFile)
+        case EACCES, EPERM: CocoaError(.fileReadNoPermission)
+        default: POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+    }
+
+    /// On-disk and logical size of a file or folder. Pass `links` to share hard-link tracking
+    /// across measurements that will be added together.
+    /// `tick(currentPath, allocatedSoFar)` is called every ~1500 items for live progress.
+    public static func usage(of url: URL, links: LinkTracker = LinkTracker(), onError: ((Error) -> Void)? = nil,
+                             cancelled: (() -> Bool)? = nil, tick: ((String, Int64) -> Void)? = nil) -> Usage {
+        var u = Usage()
+        var n = 0
+        walk(url, onError: onError) { e in
+            n += 1
+            if n % 128 == 0, cancelled?() == true { return .stop }
+            if let tick, n % 1500 == 0 { tick(e.path, u.allocated) }
+            if e.isSymbolicLink { return .next }
+            if !e.isDirectory && e.stat.st_nlink > 1 && !links.claim(e.stat) { return .next }
+            u.allocated += e.allocated
+            if e.isRegularFile { u.logical += e.logical }
+            return .next
+        }
+        return u
+    }
+
+    /// On-disk (allocated) size of a file or folder.
+    public static func size(of url: URL, links: LinkTracker = LinkTracker(), onError: ((Error) -> Void)? = nil,
+                            cancelled: (() -> Bool)? = nil, tick: ((String, Int64) -> Void)? = nil) -> Int64 {
+        usage(of: url, links: links, onError: onError, cancelled: cancelled, tick: tick).allocated
     }
 
     public static func format(_ bytes: Int64) -> String {

@@ -163,12 +163,13 @@ public enum Scanner {
         let rules = Rules.all
         var results = [CleanCategory?](repeating: nil, count: rules.count)
         let lock = NSLock()
+        let links = FS.LinkTracker()  // the total adds every category together
         DispatchQueue.concurrentPerform(iterations: rules.count) { i in
             let rule = rules[i]
             let c = rule.collect(ctx)
             var items: [CleanItem] = []
             for url in c.urls where Protection.allowed(url) {
-                let s = FS.size(of: url)
+                let s = FS.size(of: url, links: links)
                 if s > 0 { items.append(CleanItem(path: url.standardizedFileURL.path, size: s)) }
             }
             items.sort { $0.size > $1.size }

@@ -4,7 +4,10 @@ import CryptoKit
 public struct FoundFile: Identifiable, Hashable, Sendable {
     public var id: String { path }
     public let path: String
+    /// Space on disk (allocated blocks).
     public let size: Int64
+    /// File length in bytes; matches between identical copies.
+    public let logicalSize: Int64
     public let modified: Date?
     public let opened: Date?
     public var name: String { (path as NSString).lastPathComponent }
@@ -12,29 +15,44 @@ public struct FoundFile: Identifiable, Hashable, Sendable {
         let dir = (path as NSString).deletingLastPathComponent
         return dir.hasPrefix(Paths.home.path) ? "~" + dir.dropFirst(Paths.home.path.count) : dir
     }
+    public init(path: String, size: Int64, logicalSize: Int64? = nil, modified: Date?, opened: Date?) {
+        self.path = path; self.size = size; self.logicalSize = logicalSize ?? size
+        self.modified = modified; self.opened = opened
+    }
 }
 
-private let walkKeys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileSizeKey,
-                                          .contentModificationDateKey, .contentAccessDateKey]
+import UniformTypeIdentifiers
 
-/// Walks folders and yields regular files at or above a minimum size.
+/// Bundles such as .app or .photoslibrary are walked as one item, as Finder shows them.
+private let packageCache = NSCache<NSString, NSNumber>()
+private func isPackage(_ path: String) -> Bool {
+    let ext = (path as NSString).pathExtension.lowercased()
+    guard !ext.isEmpty else { return false }
+    if let hit = packageCache.object(forKey: ext as NSString) { return hit.boolValue }
+    let yes = UTType(filenameExtension: ext)?.conforms(to: .package) == true
+    packageCache.setObject(NSNumber(value: yes), forKey: ext as NSString)
+    return yes
+}
+
+/// Walks folders and yields regular files whose size (`logical` or on-disk) meets a minimum.
+/// Each hard-linked file is reported once.
 private func walk(_ roots: [URL], skipTop: Set<String> = [], skipHidden: Bool, minSize: Int64,
                   logical: Bool, progress: ((Int) -> Void)?) -> [FoundFile] {
     var out: [FoundFile] = []
     var count = 0
+    let links = FS.LinkTracker()
     for root in roots {
-        var opts: FileManager.DirectoryEnumerationOptions = [.skipsPackageDescendants]
-        if skipHidden { opts.insert(.skipsHiddenFiles) }
-        guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: walkKeys, options: opts,
-                                                     errorHandler: { _, _ in true }) else { continue }
-        for case let u as URL in e {
-            if e.level == 1 && skipTop.contains(u.lastPathComponent) { e.skipDescendants(); continue }
+        FS.walk(root) { e in
+            guard e.level > 0 else { return .next }
+            if e.level == 1 && skipTop.contains(e.name) { return .skipDescendants }
+            if skipHidden && e.name.hasPrefix(".") { return .skipDescendants }
             count += 1
             if count % 5000 == 0 { progress?(count) }
-            guard let v = try? u.resourceValues(forKeys: Set(walkKeys)), v.isRegularFile == true, v.isSymbolicLink != true else { continue }
-            let size = Int64(logical ? (v.fileSize ?? 0) : (v.totalFileAllocatedSize ?? v.fileSize ?? 0))
-            guard size >= minSize else { continue }
-            out.append(FoundFile(path: u.path, size: size, modified: v.contentModificationDate, opened: v.contentAccessDate))
+            if e.isDirectory { return isPackage(e.path) ? .skipDescendants : .next }
+            guard e.isRegularFile, (logical ? e.logical : e.allocated) >= minSize else { return .next }
+            if e.stat.st_nlink > 1 && !links.claim(e.stat) { return .next }
+            out.append(FoundFile(path: e.path, size: e.allocated, logicalSize: e.logical, modified: e.modified, opened: e.accessed))
+            return .next
         }
     }
     progress?(count)
@@ -64,7 +82,8 @@ public enum Duplicates {
     public static func find(roots: [URL] = defaultRoots, minSize: Int64 = 1_000_000, progress: ((String) -> Void)? = nil) -> [DuplicateGroup] {
         let files = walk(roots, skipHidden: true, minSize: minSize, logical: true) { progress?("Looked at \($0) files") }
             .filter { Protection.allowed(URL(fileURLWithPath: $0.path)) }
-        let bySize = Dictionary(grouping: files, by: \.size).values.filter { $0.count > 1 }
+        // Identical content has identical length; hard links were already reduced to one path.
+        let bySize = Dictionary(grouping: files, by: \.logicalSize).values.filter { $0.count > 1 }
         progress?("Comparing \(bySize.reduce(0) { $0 + $1.count }) candidates")
 
         var groups: [DuplicateGroup] = []
@@ -113,6 +132,7 @@ public enum Storage {
     public static func listProgressively(_ url: URL, measured: @escaping (FolderEntry) -> Void) -> [FolderEntry] {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .contentModificationDateKey]
         let kids = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys), options: [])) ?? []
+        let links = FS.LinkTracker()
         let entries = kids.map { u -> FolderEntry in
             let v = try? u.resourceValues(forKeys: keys)
             return FolderEntry(path: u.path, size: -1, isDirectory: v?.isDirectory == true && v?.isPackage != true,
@@ -121,7 +141,7 @@ public enum Storage {
         DispatchQueue.global(qos: .userInitiated).async {
             DispatchQueue.concurrentPerform(iterations: entries.count) { i in
                 let e = entries[i]
-                measured(FolderEntry(path: e.path, size: FS.size(of: URL(fileURLWithPath: e.path)), isDirectory: e.isDirectory, modified: e.modified))
+                measured(FolderEntry(path: e.path, size: FS.size(of: URL(fileURLWithPath: e.path), links: links), isDirectory: e.isDirectory, modified: e.modified))
             }
         }
         return entries
@@ -131,10 +151,11 @@ public enum Storage {
         let kids = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey, .contentModificationDateKey], options: [])) ?? []
         var out = [FolderEntry?](repeating: nil, count: kids.count)
         let lock = NSLock()
+        let links = FS.LinkTracker()
         DispatchQueue.concurrentPerform(iterations: kids.count) { i in
             let u = kids[i]
             let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .contentModificationDateKey])
-            let entry = FolderEntry(path: u.path, size: FS.size(of: u),
+            let entry = FolderEntry(path: u.path, size: FS.size(of: u, links: links),
                                     isDirectory: v?.isDirectory == true && v?.isPackage != true,
                                     modified: v?.contentModificationDate)
             lock.lock(); out[i] = entry; lock.unlock()
