@@ -2,9 +2,14 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-14
 
-- Sweep for Windows and Linux: a native Rust app with Clean Up, Smart Cleanup (with Ask an AI), Uninstall Apps, Large Files, Duplicates, Storage Map and Recently Removed. Downloads for Windows (.zip) and Linux (.deb and .tar.gz) are built for every release
+- Sweep for Windows and Linux: a native app with Clean Up, Smart Cleanup (with Ask an AI), Uninstall Apps, Large Files, Duplicates, Storage Map and Recently Removed. Download the .zip for Windows, or the .deb or .tar.gz for Linux
+- Ask Sweep about any folder in Storage Map, with a preview of exactly what's sent
+- Storage Map explains what it can't see, such as apps installed for everyone, macOS and snapshots
+- Buttons and the sidebar use the new Vitrum glass
+- Settings is easier to scan: every section shares one layout
+- Sweep uses almost no CPU while idle
 
 ## [1.2.1] - 2026-12-13
 
