@@ -81,13 +81,17 @@ pub fn piles() -> Vec<PathBuf> {
 }
 
 /// Downloads and Desktop, whether or not they exist yet.
+/// Linux without XDG user folders reports neither, so fall back to ~/Downloads and ~/Desktop.
 fn pile_paths() -> Vec<PathBuf> {
-    [dirs::download_dir(), dirs::desktop_dir()].into_iter().flatten().collect()
+    vec![
+        fs::user_dir(dirs::download_dir(), "Downloads"),
+        fs::user_dir(dirs::desktop_dir(), "Desktop"),
+    ]
 }
 
 /// Folders searched for big files.
 pub fn deep() -> Vec<PathBuf> {
-    [dirs::document_dir(), dirs::video_dir(), dirs::audio_dir(), dirs::picture_dir()].into_iter().flatten().filter(|p| p.is_dir()).collect()
+    [fs::user_dir(dirs::document_dir(), "Documents"), fs::user_dir(dirs::video_dir(), "Videos"), fs::user_dir(dirs::audio_dir(), "Music"), fs::user_dir(dirs::picture_dir(), "Pictures")].into_iter().filter(|p| p.is_dir()).collect()
 }
 
 /// Top-level items of a folder, each measured as a whole.
@@ -302,7 +306,7 @@ mod tests {
     fn item(name: &str, days: f64) -> Item {
         let t = SystemTime::now() - std::time::Duration::from_secs_f64(days * 86400.0);
         Item {
-            path: dirs::download_dir().unwrap_or_else(|| fs::home().join("Downloads")).join(name), size: 1 << 20, folder: false, modified: Some(t), accessed: Some(t),
+            path: fs::user_dir(dirs::download_dir(), "Downloads").join(name), size: 1 << 20, folder: false, modified: Some(t), accessed: Some(t),
             verdict: Verdict::Yours, note: String::new(), app: None, reviewed: false,
         }
     }

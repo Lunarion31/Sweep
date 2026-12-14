@@ -154,6 +154,11 @@ pub fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// A standard user folder, or ~/<name> when the system doesn't report one (Linux without XDG user folders).
+pub fn user_dir(found: Option<PathBuf>, name: &str) -> PathBuf {
+    found.unwrap_or_else(|| home().join(name))
+}
+
 pub fn days_since(t: Option<SystemTime>) -> f64 {
     t.and_then(|t| SystemTime::now().duration_since(t).ok()).map(|d| d.as_secs_f64() / 86400.0).unwrap_or(99999.0)
 }

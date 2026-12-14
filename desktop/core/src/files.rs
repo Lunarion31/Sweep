@@ -30,9 +30,8 @@ pub struct Group {
 }
 
 pub fn duplicate_roots() -> Vec<PathBuf> {
-    [dirs::download_dir(), dirs::document_dir(), dirs::desktop_dir(), dirs::picture_dir(), dirs::video_dir(), dirs::audio_dir()]
+    [fs::user_dir(dirs::download_dir(), "Downloads"), fs::user_dir(dirs::document_dir(), "Documents"), fs::user_dir(dirs::desktop_dir(), "Desktop"), fs::user_dir(dirs::picture_dir(), "Pictures"), fs::user_dir(dirs::video_dir(), "Videos"), fs::user_dir(dirs::audio_dir(), "Music")]
         .into_iter()
-        .flatten()
         .filter(|p| p.is_dir())
         .collect()
 }
