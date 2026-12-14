@@ -98,18 +98,32 @@ final class AppState {
 
     init() {
         _ = cpuMonitor.sample()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshStats() }
-        }
+        liveStats(false)
     }
 
     deinit { timer?.invalidate() }
 
-    func refreshStats() {
+    /// Memory and CPU are only shown in the menu bar panel, so they're sampled every 2 s while it's open.
+    /// Otherwise only free disk space is checked, every 30 s.
+    func liveStats(_ live: Bool) {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: live ? 2 : 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in live ? self?.refreshStats() : self?.refreshDisk() }
+        }
+        timer?.tolerance = live ? 0.2 : 5
+    }
+
+    func refreshDisk() {
         let current = DiskInfo.current()
         if disk != current { disk = current }
-        memory = MemoryInfo.current()
-        cpu = cpuMonitor.sample()
+    }
+
+    func refreshStats() {
+        refreshDisk()
+        let mem = MemoryInfo.current()
+        if mem.used != memory.used || mem.total != memory.total { memory = mem }
+        let load = cpuMonitor.sample()
+        if abs(load - cpu) >= 0.005 { cpu = load }
     }
 
     // MARK: Breakdown

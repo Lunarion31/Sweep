@@ -11,26 +11,21 @@ struct SmartSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: "sparkle.magnifyingglass").font(.system(size: 19))
-                    .foregroundStyle(Theme.accent).frame(width: 40, height: 40)
-                    .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Smart Removals").font(uiFont(16, .semibold))
-                    Text("Check for game saves, backups and other files you may want to keep before moving them to the Trash.")
-                        .foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
+            SettingHeader(icon: "sparkle.magnifyingglass", title: "Smart Removals",
+                          detail: "Check for game saves, backups and other files you may want to keep before moving them to the Trash.") {
                 Toggle("Smart Removals", isOn: $enabled).labelsHidden()
             }
             if enabled {
                 Divider()
-                Toggle(isOn: $cloud) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Ask an AI").font(uiFont(13.5, .semibold))
+                VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Ask an AI").font(uiFont(13, .semibold))
                         Text("Get a second opinion through OpenRouter. Nothing is sent until you click Ask an AI.")
                             .foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Spacer()
+                    Toggle("Ask an AI", isOn: $cloud).labelsHidden()
                 }
                 if cloud {
                     HStack {
@@ -49,10 +44,12 @@ struct SmartSettings: View {
                     Text("You can preview what you’ll share. File contents and full paths stay on your Mac.")
                         .foregroundStyle(Theme.text2)
                 }
+                }
+                .padding(.leading, SettingHeader<EmptyView>.indent)
             }
             if saved {
                 HStack {
-                    Label("API key saved in Keychain", systemImage: "key.fill").foregroundStyle(Theme.safe)
+                    Label("API key saved in Keychain", systemImage: "key.fill").foregroundStyle(Theme.safe).padding(.leading, SettingHeader<EmptyView>.indent)
                     Spacer()
                     Button("Remove key") {
                         do {
@@ -67,7 +64,7 @@ struct SmartSettings: View {
             }
             if let issue { Text(issue).foregroundStyle(Theme.review) }
         }
-        .font(uiFont(12)).toggleStyle(.switch).card()
+        .font(uiFont(12)).toggleStyle(.switch).settingsCard()
         .onAppear {
             do { saved = try ReviewKey.read() != nil } catch { issue = error.localizedDescription }
         }

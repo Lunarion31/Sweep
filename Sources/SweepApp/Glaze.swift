@@ -1,4 +1,5 @@
 import SwiftUI
+import Vitrum
 
 /// Leave the window clear under the sidebar so the glass has just one layer of diffusion.
 private struct ClearWindow: NSViewRepresentable {
@@ -33,56 +34,35 @@ struct AppearanceSettings: View {
   @Environment(\.accessibilityReduceTransparency) private var opaque
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Label("Glass opacity", systemImage: "circle.lefthalf.filled")
-          .font(uiFont(14, .semibold))
-        Spacer()
-        Button("Reset") {
+    VStack(alignment: .leading, spacing: 14) {
+      SettingHeader(icon: "circle.lefthalf.filled", title: "Appearance",
+                    detail: opaque ? "Turn off Reduce Transparency in Accessibility settings to adjust the glass." : "Applies to every page, the sidebar and the menu bar panel.") {
+        if !opaque {
+          Button("Reset") {
             amount = GlassOpacity.standard
             depth = LensDepth.standard
           }
           .buttonStyle(.sweep(.plain)).foregroundStyle(Theme.accent)
           .disabled(amount == GlassOpacity.standard && depth == LensDepth.standard)
-      }
-      if opaque {
-        Text("Turn off Reduce Transparency in macOS Accessibility settings to adjust the glass opacity.")
-          .foregroundStyle(Theme.text2)
-      } else {
-        HStack(spacing: 12) {
-          Text("Clear")
-          Slider(value: $amount, in: 0...1, step: 0.01) { Text("Glass opacity") }
-            .labelsHidden()
-          Text("Opaque")
-        }.foregroundStyle(Theme.text2)
-        Text("This applies to all pages, the sidebar and the menu bar panel.")
-          .foregroundStyle(Theme.text2)
-        if contrast != .increased {
-          Divider()
-          Label("Sidebar lens depth", systemImage: "circle.circle")
-            .font(uiFont(14, .semibold))
-          HStack(spacing: 12) {
-            Text("Flat")
-            Slider(value: $depth, in: 0...1, step: 0.01) { Text("Sidebar lens depth") }
-              .labelsHidden()
-            Text("Deep")
-          }.foregroundStyle(Theme.text2)
         }
       }
-    }.font(uiFont(12)).card()
+      if !opaque {
+        Divider()
+        VStack(spacing: 12) {
+          slider("Glass opacity", $amount, "Clear", "Opaque")
+          if contrast != .increased { slider("Sidebar lens", $depth, "Flat", "Deep") }
+        }
+        .padding(.leading, SettingHeader<EmptyView>.indent)
+      }
+    }.settingsCard()
   }
-}
 
-struct ClearSidebarBackdrop: View {
-  @Environment(\.accessibilityReduceTransparency) private var opaque
-  @Environment(\.colorSchemeContrast) private var contrast
-  var body: some View {
-    if opaque {
-      Theme.sidebar
-    } else {
-      Color.black.opacity(contrast == .increased ? 0.66 : 0.22)
-        .background(ClearWindow())
-        .overlay { GlassShade() }
+  private func slider(_ title: String, _ value: Binding<Double>, _ low: String, _ high: String) -> some View {
+    HStack(spacing: 12) {
+      Text(title).font(uiFont(12.5)).frame(width: 110, alignment: .leading)
+      Text(low).font(uiFont(11.5)).foregroundStyle(Theme.text2).frame(width: 44, alignment: .trailing)
+      Slider(value: value, in: 0...1) { Text(title) }.labelsHidden()
+      Text(high).font(uiFont(11.5)).foregroundStyle(Theme.text2).frame(width: 50, alignment: .leading)
     }
   }
 }
@@ -104,6 +84,36 @@ private struct DesktopMaterial: NSViewRepresentable {
     return view
   }
   func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+/// The sidebar pane: Vitrum smoke glass over the desktop.
+struct VitrumSidebarPane: View {
+  var radius: CGFloat = 22
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+  @Environment(\.colorSchemeContrast) private var contrast
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    if opaque {
+      shape.fill(Theme.cardHi)
+    } else {
+      // Outside a GlassScene, Vitrum draws system glass, so the desktop shows through.
+      // Frosted, with a dark floor so white labels stay readable over light wallpapers.
+      Color.clear.vitrum(.smoke, radius: radius, frost: true)
+      .overlay { shape.fill(Color(hex: 0x0B0B0E).opacity(0.46)) }
+      .overlay {
+        shape.fill(LinearGradient(colors: [.white.opacity(0.07), .clear, .white.opacity(0.025)],
+                                  startPoint: .top, endPoint: .bottom))
+      }
+      .clipShape(shape)
+      .overlay {
+        shape.strokeBorder(
+          LinearGradient(colors: [.white.opacity(0.32), .white.opacity(0.06), .white.opacity(0.16)],
+                         startPoint: .topLeading, endPoint: .bottomTrailing),
+          lineWidth: contrast == .increased ? 1.5 : 0.75)
+      }
+    }
+  }
 }
 
 struct GlazeBackdrop: View {

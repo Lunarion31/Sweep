@@ -1,4 +1,5 @@
 import SwiftUI
+import Vitrum
 
 // MARK: - Button design system
 //
@@ -44,7 +45,6 @@ enum ButtonTokens {
     static let neutralText = Color.white.opacity(0.88)
     /// Solid fill when glass is unavailable or Reduce Transparency is on.
     static let solid = Color(hex: 0x1C1C22)
-    static let stroke = Color.white.opacity(0.1)
     static let disabledOpacity = 0.42
     static let hoverLift = 0.06
     static let pressedScale = 0.97
@@ -59,12 +59,21 @@ struct ButtonSurface: View {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
 
+    private var backdrop: [Color] {
+        switch role {
+        case .primary: [.white, Theme.accent]
+        case .destructive: [Color(hex: 0xDB3447), Color(hex: 0x780B1C)]
+        default: [Color(hex: 0x424249), Theme.card]
+        }
+    }
+
     var body: some View {
         let shape = Capsule(style: .continuous)
-        let tint: Color? = switch role {
-        case .primary: ButtonTokens.primaryTint
-        case .destructive: ButtonTokens.destructiveTint.opacity(0.42)
-        default: selected ? Theme.accent.opacity(0.35) : nil
+        let finish: GlassFinish = switch role {
+        case .primary: .ice
+        case .destructive: .red
+        case .icon: selected ? .ice : .clear
+        default: selected ? .ice : .smoke
         }
         ZStack {
             if role == .plain {
@@ -73,18 +82,20 @@ struct ButtonSurface: View {
                 shape.fill(role == .primary ? ButtonTokens.primaryTint
                            : role == .destructive ? ButtonTokens.destructiveTint.opacity(0.28)
                            : selected ? Theme.accent.opacity(0.3) : ButtonTokens.solid)
-            } else if #available(macOS 26.0, *) {
-                Color.clear.glassEffect(Glass.regular.tint(tint).interactive(), in: shape)
             } else {
-                shape.fill(tint ?? ButtonTokens.solid.opacity(0.92))
+                GlassScene {
+                    LinearGradient(colors: backdrop,
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                } content: {
+                    Color.clear.vitrum(finish, radius: 999, frost: false)
+                }
+                .clipShape(shape)
             }
             if role != .plain {
                 shape.fill(Color.white.opacity(hovered ? ButtonTokens.hoverLift : 0))
                 if opaque || contrast == .increased {
                     shape.strokeBorder(Color.white.opacity(contrast == .increased ? 0.35 : 0.1),
                                        lineWidth: contrast == .increased ? 1.5 : 1)
-                } else if #unavailable(macOS 26.0) {
-                    shape.strokeBorder(ButtonTokens.stroke)
                 }
             }
         }
@@ -116,7 +127,10 @@ struct SweepButtonStyle: ButtonStyle {
             let isIcon = style.role == .icon
             HStack(spacing: ButtonTokens.spacing) {
                 if style.loading {
-                    ProgressView().controlSize(.small).scaleEffect(size == .small ? 0.7 : 0.8)
+                    Image(systemName: "circle.dotted")
+                        .font(.system(size: size.iconSize, weight: .bold))
+                        .symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
+                        .accessibilityLabel("Loading")
                         .frame(width: size.iconSize + 4, height: size.iconSize + 4)
                 }
                 if !(isIcon && style.loading) {
@@ -139,7 +153,7 @@ struct SweepButtonStyle: ButtonStyle {
             .contentShape(Capsule(style: .continuous))
             .opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : ButtonTokens.disabledOpacity)
             .scaleEffect(configuration.isPressed && !reduceMotion && style.role != .plain ? ButtonTokens.pressedScale : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.72), value: configuration.isPressed)
             .onHover { hovered = $0 }
             .allowsHitTesting(!style.loading)
             .accessibilityAddTraits(style.selected ? .isSelected : [])
@@ -148,7 +162,7 @@ struct SweepButtonStyle: ButtonStyle {
         private var foreground: AnyShapeStyle {
             switch style.role {
             case .primary: AnyShapeStyle(ButtonTokens.primaryText)
-            case .destructive: AnyShapeStyle(Color(hex: 0xFFB3B5))
+            case .destructive: AnyShapeStyle(Color.white)
             case .plain: AnyShapeStyle(HierarchicalShapeStyle.primary.opacity(hovered && enabled ? 0.75 : 1))
             default: AnyShapeStyle(ButtonTokens.neutralText)
             }

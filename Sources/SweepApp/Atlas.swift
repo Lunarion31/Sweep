@@ -162,6 +162,7 @@ struct Atlas: View {
   let entries: [FolderEntry]
   let open: (FolderEntry) -> Void
   @Binding var pending: FolderEntry?
+  @State private var asking: FolderEntry?
   @State private var focus: String?
   @State private var preview: URL?
   @State private var anchor = UnitPoint.center
@@ -202,6 +203,8 @@ struct Atlas: View {
   }
   @ViewBuilder private func menu(_ e: FolderEntry) -> some View {
     Button(e.isDirectory ? "Open folder" : "Quick Look") { activate(e) }
+    Button("Ask Sweep…", systemImage: "sparkles") { asking = e }
+      .disabled(NeverTouch.shared.isExcluded(e.path))
     PathMenu(path: e.path, quickCompress: true)
     Divider()
     Button("Move to Trash…") { pending = e }.disabled(
@@ -326,5 +329,6 @@ struct Atlas: View {
         }
       }
     }.quickLookPreview($preview)
+    .sheet(item: $asking) { AskSweepSheet(entry: $0) }
   }
 }

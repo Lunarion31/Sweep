@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sweep
+Comment=Free up space safely
+Exec=sweep %F
+Icon=sweep
+Terminal=false
+Categories=Utility;System;
+Keywords=clean;cleaner;disk;space;uninstall;duplicates;
+MimeType=inode/directory;application/octet-stream;

@@ -114,12 +114,11 @@ struct MainView: View {
         HStack(spacing:0) {
             Sidebar(tool:$tool).frame(width:208)
                 .shadow(color: .black.opacity(0.40), radius: 1.5, y: 0.5)
-                .background {
-                    Color.clear.glaze(22, pane: true)
-                }
+                .background { VitrumSidebarPane(radius: 22) }
                 .padding(.horizontal,9).padding(.bottom,9)
                 .background {
-                    ClearSidebarBackdrop().ignoresSafeArea()
+                    // Same tint as the page, so the pane floats on one surface instead of a lighter strip.
+                    PageBackdrop().ignoresSafeArea()
                 }
             VStack(spacing:0) {
                 HStack(spacing:14) {
@@ -490,6 +489,7 @@ struct StorageView: View {
     private var current: URL { stack.last! }
 
     var body: some View {
+        let mapped = entries.reduce(Int64(0)) { $0 + max(0, $1.size) }
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 Button("Enclosing folder", systemImage: "arrow.left") { if stack.count > 1 { stack.removeLast() } }
@@ -508,10 +508,16 @@ struct StorageView: View {
                 }
                 if loading { ProgressView().controlSize(.small) }
                 if displayedLocation == current {
-                    Counter(bytes:entries.reduce(0) { $0 + max(0,$1.size) },size:19).fixedSize()
+                    Counter(bytes: mapped, size: 19).fixedSize()
+                    if stack.count == 1 {
+                        Text("in Home").font(uiFont(13)).foregroundStyle(Theme.text2)
+                    }
                 }
                 Button("Rescan", systemImage: "arrow.clockwise") { cache.removeAll(); refresh = UUID() }
                     .disabled(loading || state.busy)
+            }
+            if stack.count == 1 && !loading && displayedLocation == current {
+                MapCoverage(mapped: mapped, reviewQueue: onQueued)
             }
             MapArchiveStatus(job: state.archive)
             ProjectSuggestion(entries: displayedLocation == current ? entries : [], onQueued: onQueued)
@@ -698,29 +704,32 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 14) {
                 UpdateSettings()
                 AppearanceSettings()
                 SmartSettings()
-                Toggle("Suggest cleanup for old project folders", isOn: $suggestProjects)
-                    .toggleStyle(.switch).font(uiFont(13, .medium)).card()
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Full Disk Access").font(uiFont(13.5, .semibold))
-                        Tag(text: fda ? "Granted" : "Not granted", color: fda ? Theme.safe : Theme.review)
-                        Spacer()
-                        Button("Open Privacy Settings", systemImage: "lock") {
+
+                SettingHeader(icon: "folder.badge.gearshape", title: "Old project folders",
+                              detail: "Suggest build and dependency folders from projects you haven't touched in a while.") {
+                    Toggle("Old project folders", isOn: $suggestProjects).labelsHidden().toggleStyle(.switch)
+                }
+                .settingsCard()
+
+                SettingHeader(icon: "lock.shield", title: "Full Disk Access",
+                              detail: "Lets Sweep measure protected folders such as iPhone backups and Mail.",
+                              tag: fda ? ("Granted", Theme.safe) : ("Not granted", Theme.review)) {
+                    if !fda {
+                        Button("Open Settings", systemImage: "lock") {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
                         }
-                        Button("Check again") { fda = Permissions.hasFullDiskAccess }
                     }
+                    Button("Check again") { fda = Permissions.hasFullDiskAccess }
                 }
-                .card()
+                .settingsCard()
 
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Never Touch").font(uiFont(13.5, .semibold))
-                        Spacer()
+                VStack(alignment: .leading, spacing: 12) {
+                    SettingHeader(icon: "hand.raised", title: "Never Touch",
+                                  detail: "Sweep never lists, measures or removes anything in these places.") {
                         Button("Add…", systemImage: "plus") {
                             let panel = NSOpenPanel()
                             panel.canChooseDirectories = true
@@ -729,32 +738,74 @@ struct SettingsView: View {
                             if panel.runModal() == .OK { panel.urls.forEach { state.neverTouch($0.standardizedFileURL.path) } }
                         }
                     }
-                    ForEach(state.neverTouch, id: \.self) { p in
-                        HStack {
-                            Text(shortPath(p)).font(mono(11.5)).lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            Button("Remove") { state.allowAgain(p) }.buttonStyle(.sweep(.plain, size: .small)).foregroundStyle(Theme.text2)
+                    if !state.neverTouch.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(Array(state.neverTouch.enumerated()), id: \.element) { i, p in
+                                if i > 0 { Divider() }
+                                HStack {
+                                    Image(systemName: "folder").foregroundStyle(Theme.text2)
+                                    Text(shortPath(p)).font(mono(11.5)).lineLimit(1).truncationMode(.middle)
+                                    Spacer()
+                                    Button("Remove") { state.allowAgain(p) }.buttonStyle(.sweep(.plain, size: .small)).foregroundStyle(Theme.text2)
+                                }
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                            }
                         }
-                        .padding(.vertical, 3)
+                        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.leading, SettingHeader<EmptyView>.indent)
                     }
                 }
-                .card()
+                .settingsCard()
 
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Command line").font(uiFont(13.5, .semibold))
-                    }
+                VStack(alignment: .leading, spacing: 12) {
+                    SettingHeader(icon: "terminal", title: "Command line",
+                                  detail: "Run this once to use sweep from Terminal.") { EmptyView() }
                     Text("ln -s /Applications/Sweep.app/Contents/Resources/sweep /usr/local/bin/sweep")
                         .font(mono(11)).foregroundStyle(Theme.text2).textSelection(.enabled)
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.leading, SettingHeader<EmptyView>.indent)
                 }
-                .card()
+                .settingsCard()
             }
             .padding(.horizontal,28).padding(.bottom,24)
             .frame(maxWidth: 980).frame(maxWidth: .infinity)
         }
     }
+}
+
+/// The header every Settings card shares: icon tile, title, one line of detail, controls on the right.
+struct SettingHeader<Trailing: View>: View {
+    static var indent: CGFloat { 46 }
+    let icon: String
+    let title: String
+    var detail: String? = nil
+    var tag: (String, Color)? = nil
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: icon).font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.accent).frame(width: 32, height: 32)
+                .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(title).font(uiFont(14, .semibold))
+                    if let tag { Tag(text: tag.0, color: tag.1) }
+                }
+                if let detail {
+                    Text(detail).font(uiFont(12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 12)
+            trailing
+        }
+    }
+}
+
+extension View {
+    /// A full-width Settings card.
+    func settingsCard() -> some View { frame(maxWidth: .infinity, alignment: .leading).card() }
 }
 
 // MARK: - Menu bar panel
@@ -826,8 +877,10 @@ struct MenuPanel: View {
         .frame(height:252)
         .clipShape(RoundedRectangle(cornerRadius:25,style:.continuous))
         .preferredColorScheme(.dark)
+        .onDisappear { state.liveStats(false) }
         .onAppear {
             state.refreshStats()
+            state.liveStats(true)
             if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
             if state.lastScan == nil && !state.scanning { state.scan() }
         }

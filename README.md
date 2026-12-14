@@ -34,9 +34,21 @@ See what's using your disk, clear what's safe, and never lose something you mean
 
 **Optional:** give Sweep Full Disk Access in **System Settings › Privacy & Security** so it can measure protected folders such as iPhone backups.
 
+### Windows and Linux
+
+Sweep for Windows and Linux is a native Rust app with Clean Up, Smart Cleanup, Uninstall Apps, Large Files, Duplicates, Storage Map and Recently Removed.
+
+- **Windows:** download **Sweep-x.y.z-windows-x64.zip**, unzip it and run **Sweep.exe**. Windows may show a SmartScreen warning because Sweep isn't signed: choose **More info › Run anyway**.
+- **Debian, Ubuntu and similar:** download **Sweep-x.y.z-linux-x64.deb** and open it, or run `sudo apt install ./Sweep-x.y.z-linux-x64.deb`.
+- **Other distributions:** download **Sweep-x.y.z-linux-x64.tar.gz**, unpack it and run `Sweep/sweep`.
+
+Uninstall Apps runs each program's own uninstaller first (on Linux through Flatpak, Snap or your package manager, which asks for your password), then offers to move what it left in AppData or `~/.config`, `~/.cache` and `~/.local/share` to the Trash. The OpenRouter key for Ask an AI and Ask Sweep is kept in Windows Credential Manager or your desktop's keyring. These versions don't update themselves yet; download new releases from GitHub.
+
+To build them: `cd desktop && cargo build --release`. On Linux, install GTK 3, X11/Wayland and D-Bus development packages first (see `.github/workflows/desktop.yml`).
+
 ### Build from source
 
-Requires Xcode 26 or later.
+Requires Xcode 26 or later with the Metal toolchain. Sweep includes the Vitrum SwiftUI renderer in `Vendor/Vitrum`. The build script bundles its compiled glass shader with the Mac app.
 
 ```bash
 git clone https://github.com/Lunarion31/Sweep.git
@@ -75,7 +87,9 @@ Sweep suggests generated folders that haven't changed in 30 days. A folder count
 Sweep recognizes installs managed by Steam, CrossOver, Obelisk, Prism Launcher, Heroic and Whisky. Instead of only offering to delete the folder, Sweep offers **Uninstall in Steam** (or the matching app), so the launcher's library stays in sync. For Steam games, the button opens Steam's own uninstall dialog for that game.
 
 ### Storage Map
-The Storage Map shows a treemap of your home folder with a size-ranked list. Click a folder to drill in, and right-click to reveal it, compress it or add it to Never Touch.
+The Storage Map shows a treemap of your home folder with a size-ranked list. Click a folder to drill in. Right-click to reveal it or add it to Never Touch. On macOS, you can also compress it.
+
+Right-click a file or folder and choose **Ask Sweep** to identify its likely purpose. Review the names, relative paths and file types before clicking **Send to OpenRouter**. The preview skips hidden children and symbolic links and samples large trees. Sweep uses your existing Ask an AI key and never reads file contents for this explanation.
 
 ![Storage Map](Previews/Map.png)
 

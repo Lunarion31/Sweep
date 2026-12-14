@@ -117,20 +117,24 @@ struct UpdateSettings: View {
     @ObservedObject var updates = UpdateController.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Updates").font(uiFont(13.5, .semibold))
-                Text(Updater.currentVersion).font(mono(11)).foregroundStyle(Theme.text2)
-                Spacer()
+        VStack(alignment: .leading, spacing: 14) {
+            SettingHeader(icon: "arrow.down.circle", title: "Updates", detail: "Sweep \(Updater.currentVersion)") {
                 switch updates.status {
                 case .checking: ProgressView().controlSize(.small)
-                case .upToDate: Text("Up to date").foregroundStyle(Theme.safe)
-                case .failed(let m): Text(m).foregroundStyle(Theme.review).lineLimit(1).help(m)
+                case .upToDate: Text("Up to date").font(uiFont(12)).foregroundStyle(Theme.safe)
+                case .failed(let m): Text(m).font(uiFont(12)).foregroundStyle(Theme.review).lineLimit(1).help(m)
                 default: EmptyView()
                 }
-                Button("Check now", systemImage: "arrow.down.circle") { updates.check() }.disabled(updates.busy)
+                Button("Check now") { updates.check() }.disabled(updates.busy)
             }
-            Toggle("Check GitHub for updates daily", isOn: $updates.automatic).toggleStyle(.switch)
-        }.font(uiFont(12.5)).card()
+            Divider()
+            HStack {
+                Text("Check GitHub for updates daily").font(uiFont(12.5))
+                Spacer()
+                Toggle("Check GitHub for updates daily", isOn: $updates.automatic).labelsHidden().toggleStyle(.switch)
+            }
+            .padding(.leading, SettingHeader<EmptyView>.indent)
+        }
+        .settingsCard()
     }
 }

@@ -88,14 +88,14 @@ struct AIText: View {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 switch line {
                 case .heading(let s):
-                    Text(inline(s)).font(uiFont(13, .semibold)).padding(.top, 4)
+                    Text(Self.inline(s)).font(uiFont(13, .semibold)).padding(.top, 4)
                 case .bullet(let s):
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Text("•").foregroundStyle(Theme.text3)
-                        Text(inline(s)).fixedSize(horizontal: false, vertical: true)
+                        Text(Self.inline(s)).fixedSize(horizontal: false, vertical: true)
                     }
                 case .body(let s):
-                    Text(inline(s)).fixedSize(horizontal: false, vertical: true)
+                    Text(Self.inline(s)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }.textSelection(.enabled)
@@ -119,7 +119,7 @@ struct AIText: View {
         }
     }
 
-    private func inline(_ s: String) -> AttributedString {
+    static func inline(_ s: String) -> AttributedString {
         (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(s)
     }

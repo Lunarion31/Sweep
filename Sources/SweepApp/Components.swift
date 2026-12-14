@@ -1,4 +1,5 @@
 import SwiftUI
+import Vitrum
 import SweepCore
 
 // MARK: - Theme
@@ -385,52 +386,67 @@ struct HoldFace: View {
     if case .completed(let elapsed) = phase { return elapsed }
     return nil
   }
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+
+  private var dots: some View {
+    Canvas { context, size in
+      let count = max(10, Int((size.width / 18.55).rounded()))
+      let stride = (size.width + 2) / CGFloat(count)
+      let step = (stride - 2) / 5
+      let rows = Int((size.height / step).rounded())
+      let dy = size.height / CGFloat(rows)
+      let head = progress * Double(count)
+      let elapsed = completion ?? 0
+      for i in 0..<count {
+        let distance = head - Double(i)
+        let wave = reducedMotion ? 0 : max(0, 1 - abs(distance - 1.5) / 1.35)
+        let settled = completion == nil ? 0 : min(1, max(0, (elapsed - Double(i) * 0.017) * 6))
+        for row in 0..<rows {
+          for column in 0..<5 {
+            let hash = (i * 1777 + row * 197 + column * 89 + row * column * 23) % 101
+            let noise = Double(hash) / 101
+            let x = CGFloat(i) * stride + CGFloat(column) * step
+            let y = CGFloat(row) * dy
+            let lit = distance > (reducedMotion ? 0.5 : noise)
+            let base = 0.09 + 0.05 * noise
+            let cell = CGRect(x: x, y: y, width: step, height: dy)
+            let gap = max(0.12, 0.34 - 0.22 * settled)
+            let extra = settled * 0.5
+            let rect = cell.insetBy(dx: gap, dy: gap)
+              .insetBy(dx: column == 0 || column == 4 ? -extra / 2 : 0, dy: 0)
+              .offsetBy(dx: column == 0 ? -extra / 2 : column == 4 ? extra / 2 : 0, dy: 0)
+            let color: Color
+            if lit {
+              let variation = (noise - 0.5) * (1 - settled) * 1.35
+              let flash = wave * (1 - settled)
+              color = Color(
+                .sRGB, red: min(1, 0.92 + variation * 0.32 + flash * 0.12),
+                green: 0.38 + variation * 0.32 + flash * 0.31 + settled * 0.07,
+                blue: 0.40 + variation * 0.31 + flash * 0.26 + settled * 0.06)
+            } else {
+              color = .white.opacity(base)
+            }
+            context.fill(Path(roundedRect: rect, cornerRadius: 0.32), with: .color(color))
+          }
+        }
+      }
+    }
+  }
+
   var body: some View {
-    // Same height, shape, surface and type as a large Sweep button; only the fill animation differs.
     let height = SweepSize.large.height
     let outline = Capsule(style: .continuous)
     ZStack {
-      ButtonSurface(role: .secondary)
-      Canvas { context, size in
-        let count = max(10, Int((size.width / 18.55).rounded()))
-        let stride = (size.width + 2) / CGFloat(count)
-        let step = (stride - 2) / 5
-        let rows = Int((size.height / step).rounded())
-        let dy = size.height / CGFloat(rows)
-        let head = progress * Double(count)
-        let elapsed = completion ?? 0
-        for i in 0..<count {
-          let distance = head - Double(i)
-          let wave = reducedMotion ? 0 : max(0, 1 - abs(distance - 1.5) / 1.35)
-          let settled = completion == nil ? 0 : min(1, max(0, (elapsed - Double(i) * 0.017) * 6))
-          for row in 0..<rows {
-            for column in 0..<5 {
-              let hash = (i * 1777 + row * 197 + column * 89 + row * column * 23) % 101
-              let noise = Double(hash) / 101
-              let x = CGFloat(i) * stride + CGFloat(column) * step
-              let y = CGFloat(row) * dy
-              let lit = distance > (reducedMotion ? 0.5 : noise)
-              let base = 0.040 + 0.028 * noise
-              let cell = CGRect(x: x, y: y, width: step, height: dy)
-              let gap = max(0.12, 0.34 - 0.22 * settled)
-              let extra = settled * 0.5
-              let rect = cell.insetBy(dx: gap, dy: gap)
-                .insetBy(dx: column == 0 || column == 4 ? -extra / 2 : 0, dy: 0)
-                .offsetBy(dx: column == 0 ? -extra / 2 : column == 4 ? extra / 2 : 0, dy: 0)
-              let color: Color
-              if lit {
-                let variation = (noise - 0.5) * (1 - settled) * 1.35
-                let flash = wave * (1 - settled)
-                color = Color(
-                  .sRGB, red: min(1, 0.92 + variation * 0.32 + flash * 0.12),
-                  green: 0.38 + variation * 0.32 + flash * 0.31 + settled * 0.07,
-                  blue: 0.40 + variation * 0.31 + flash * 0.26 + settled * 0.06)
-              } else {
-                color = .white.opacity(base)
-              }
-              context.fill(Path(roundedRect: rect, cornerRadius: 0.32), with: .color(color))
-            }
-          }
+      if opaque {
+        ButtonSurface(role: .secondary)
+        dots
+      } else {
+        // Refract only the moving dot field. Keep the countdown outside the shader.
+        GlassScene {
+          dots.background(ButtonTokens.solid)
+        } content: {
+          // Preserve the precise progress boundary through the curved rim.
+          dots.opacity(0.48).vitrum(.smoke, radius: 999, frost: false)
         }
       }
       HStack(spacing: 8) {
@@ -447,7 +463,7 @@ struct HoldFace: View {
     .frame(width: width, height: height)
     .clipShape(outline)
     .scaleEffect(!reducedMotion && progress > 0 && completion == nil ? 0.98 : 1)
-    .animation(.spring(duration: 0.18, bounce: 0.12), value: phase == .idle || completion != nil)
+    .animation(reducedMotion ? nil : .spring(duration: 0.18, bounce: 0.12), value: phase == .idle || completion != nil)
   }
 }
 

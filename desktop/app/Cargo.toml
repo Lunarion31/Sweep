@@ -1,0 +1,31 @@
+[package]
+name = "sweep"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Free up space safely: caches, big files, duplicates, an AI cleanup and a full app uninstaller."
+
+[dependencies]
+sweep-core = { path = "../core" }
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+rfd = "0.15"
+egui_extras = { version = "0.31", default-features = false, features = ["image"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(not(windows))'.dependencies]
+open = "5"
+
+[package.metadata.deb]
+name = "sweep"
+maintainer = "Lunarion31"
+section = "utils"
+assets = [
+    ["../../Fonts/SpaceGrotesk-OFL.txt", "usr/share/doc/sweep/SpaceGrotesk-OFL.txt", "644"],
+    ["../../Fonts/JetBrainsMono-OFL.txt", "usr/share/doc/sweep/JetBrainsMono-OFL.txt", "644"],
+    ["target/release/sweep", "usr/bin/", "755"],
+    ["../packaging/sweep.desktop", "usr/share/applications/", "644"],
+    ["../packaging/sweep.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+]
+
+[build-dependencies]
+winresource = "0.1"

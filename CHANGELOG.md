@@ -2,6 +2,10 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Sweep for Windows and Linux: a native Rust app with Clean Up, Smart Cleanup (with Ask an AI), Uninstall Apps, Large Files, Duplicates, Storage Map and Recently Removed. Downloads for Windows (.zip) and Linux (.deb and .tar.gz) are built for every release
+
 ## [1.2.1] - 2026-12-13
 
 - Uninstalling moves the app first and only removes its files once the app is gone. If macOS blocks it, Sweep says so, links to App Management and removes nothing

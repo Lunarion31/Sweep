@@ -19,6 +19,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/SweepApp" "$APP/Contents/MacOS/Sweep"
 cp "$BIN/sweep" "$APP/Contents/Resources/sweep"
 cp .build/Sweep.icns "$APP/Contents/Resources/"
+test -s "$BIN/Vitrum_Vitrum.bundle/Contents/Resources/default.metallib"
+ditto "$BIN/Vitrum_Vitrum.bundle" "$APP/Contents/Resources/Vitrum_Vitrum.bundle"
 cp -R Fonts "$APP/Contents/Resources/Fonts"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -59,6 +61,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHumanReadableCopyright</key><string>© $(date +%Y) Lunarion31. GPL-3.0.</string>
 </dict></plist>
 PLIST
-# Stable designated requirement, so macOS keeps privacy permissions across rebuilds.
-codesign --force --deep -s - -r='designated => identifier "local.sweep"' "$APP"
+# Local builds use your Apple Development certificate when there is one, so Keychain's
+# "Always Allow" and privacy permissions survive rebuilds. Releases set SWEEP_SIGN=- (ad-hoc),
+# which keeps the certificate's name and email out of public downloads.
+SIGN="${SWEEP_SIGN:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/{print $2; exit}')}"
+if [ -n "$SIGN" ] && [ "$SIGN" != "-" ]; then
+  codesign --force --deep -s "$SIGN" "$APP"
+else
+  # Stable designated requirement, so macOS keeps privacy permissions across rebuilds.
+  codesign --force --deep -s - -r='designated => identifier "local.sweep"' "$APP"
+fi
 echo "Built $(pwd)/$APP"

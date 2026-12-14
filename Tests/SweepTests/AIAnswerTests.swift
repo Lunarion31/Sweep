@@ -20,6 +20,15 @@ final class AIAnswerTests: XCTestCase {
         XCTAssertNil(AIVerdict.parse("**Highest Risk:**\n* #3 is a venv"))
     }
 
+    func testLibraryAnswerFormatting() {
+        let lines = AIText(text: "This is your `~/Library` folder.\n\n**Apple subsystem state**\nYour **apps** use it.").lines
+        guard lines.count == 3, case .heading("Apple subsystem state") = lines[1] else {
+            return XCTFail("Unexpected answer layout")
+        }
+        XCTAssertEqual(String(AIText.inline("This is your `~/Library` folder.").characters), "This is your ~/Library folder.")
+        XCTAssertEqual(String(AIText.inline("Your **apps** use it.").characters), "Your apps use it.")
+    }
+
     func testMarkdownFallbackLines() {
         let lines = AIText(text: "**Highest Risk:**\n*   **#3 (.venv):** Python env.\n\n## Notes\nPlain line").lines
         guard lines.count == 4, case .heading("Highest Risk") = lines[0], case .bullet(let b) = lines[1],
