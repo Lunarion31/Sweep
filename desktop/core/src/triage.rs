@@ -77,7 +77,12 @@ impl Item {
 
 /// Folders whose top-level items are reviewed one by one.
 pub fn piles() -> Vec<PathBuf> {
-    [dirs::download_dir(), dirs::desktop_dir()].into_iter().flatten().filter(|p| p.is_dir()).collect()
+    pile_paths().into_iter().filter(|p| p.is_dir()).collect()
+}
+
+/// Downloads and Desktop, whether or not they exist yet.
+fn pile_paths() -> Vec<PathBuf> {
+    [dirs::download_dir(), dirs::desktop_dir()].into_iter().flatten().collect()
 }
 
 /// Folders searched for big files.
@@ -155,7 +160,7 @@ pub fn guess(mut t: Item, apps: &HashMap<String, String>) -> Item {
     let lower = name.to_lowercase();
     let ext = ext_of(&name);
     let untouched = fs::days_since(t.modified).min(fs::days_since(t.accessed));
-    let in_pile = piles().iter().any(|p| t.path.starts_with(p));
+    let in_pile = pile_paths().iter().any(|p| t.path.starts_with(p));
     let has = |list: &[&str]| list.contains(&ext.as_str());
     let (verdict, note, app): (Verdict, String, Option<String>) = if has(PARTIAL) {
         (Verdict::Trash, "An unfinished download. It can't be opened as is.".into(), None)
@@ -297,7 +302,7 @@ mod tests {
     fn item(name: &str, days: f64) -> Item {
         let t = SystemTime::now() - std::time::Duration::from_secs_f64(days * 86400.0);
         Item {
-            path: fs::home().join("Downloads").join(name), size: 1 << 20, folder: false, modified: Some(t), accessed: Some(t),
+            path: dirs::download_dir().unwrap_or_else(|| fs::home().join("Downloads")).join(name), size: 1 << 20, folder: false, modified: Some(t), accessed: Some(t),
             verdict: Verdict::Yours, note: String::new(), app: None, reviewed: false,
         }
     }
