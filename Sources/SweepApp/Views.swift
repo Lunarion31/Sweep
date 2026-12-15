@@ -813,6 +813,7 @@ extension View {
 struct MenuPanel: View {
     @Environment(AppState.self) var state
     @Environment(\.openWindow) private var openWindow
+    @State private var showMemory = false
 
     var body: some View {
         HStack(spacing:0) {
@@ -852,26 +853,15 @@ struct MenuPanel: View {
             .sweepControls()
             .padding(7)
             .background(GlazeBackdrop())
-            VStack(alignment:.leading,spacing:10) {
-                HStack {
-                    Text("Disk usage").font(uiFont(13,.medium))
-                    Spacer()
-                    Text((Double(state.disk.used)/Double(max(1,state.disk.total))).formatted(.percent.precision(.fractionLength(0))))
-                        .font(mono(12,.medium)).foregroundStyle(Theme.ember)
+            Group {
+                if showMemory {
+                    MemoryPage { showMemory = false }.transition(.opacity)
+                } else {
+                    stats.transition(.opacity)
                 }
-                ParticleBar(segments:state.segments,capacity:state.disk.total,scanning:state.measuring,cell:2.5,gap:0.7)
-                    .frame(height:35).padding(.horizontal,-4)
-                stat("Used",FS.format(state.disk.used))
-                stat("Ready to free",state.scanning ? "Scanning…" : state.lastScan == nil ? "—" : FS.format(state.safeTotal),color:Theme.ember)
-                Divider()
-                stat("Memory","\(FS.format(Int64(state.memory.used))) / \(FS.format(Int64(state.memory.total)))")
-                stat("CPU",state.cpu.formatted(.percent.precision(.fractionLength(0))))
-                Spacer(minLength:0)
-                HStack {
-                    Spacer()
-                    Button("Quit Sweep", systemImage: "power") { NSApp.terminate(nil) }
-                }
-            }.padding(.horizontal,16).padding(.vertical,17)
+            }
+            .animation(.easeOut(duration: 0.15), value: showMemory)
+            .padding(.horizontal,16).padding(.vertical,17)
             .frame(width:229).background(Color(hex:0x09090B))
         }
         .frame(height:252)
@@ -884,13 +874,44 @@ struct MenuPanel: View {
             if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
             if state.lastScan == nil && !state.scanning { state.scan() }
         }
+        .onDisappear { showMemory = false }
     }
 
-    private func stat(_ label:String,_ value:String,color:Color = .white) -> some View {
+    private var stats: some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Text("Disk usage").font(uiFont(13,.medium))
+                Spacer()
+                Text((Double(state.disk.used)/Double(max(1,state.disk.total))).formatted(.percent.precision(.fractionLength(0))))
+                    .font(mono(12,.medium)).foregroundStyle(Theme.ember)
+            }
+            ParticleBar(segments:state.segments,capacity:state.disk.total,scanning:state.measuring,cell:2.5,gap:0.7)
+                .frame(height:35).padding(.horizontal,-4)
+            stat("Used",FS.format(state.disk.used))
+            stat("Ready to free",state.scanning ? "Scanning…" : state.lastScan == nil ? "—" : FS.format(state.safeTotal),color:Theme.ember)
+            Divider()
+            Button { showMemory = true } label: {
+                stat("Memory","\(FS.format(Int64(state.memory.used))) / \(FS.format(Int64(state.memory.total)))",chevron:true)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("See which apps use the most memory")
+            stat("CPU",state.cpu.formatted(.percent.precision(.fractionLength(0))))
+            Spacer(minLength:0)
+            HStack {
+                Spacer()
+                Button("Quit Sweep", systemImage: "power") { NSApp.terminate(nil) }
+            }
+        }
+    }
+
+    private func stat(_ label:String,_ value:String,color:Color = .white,chevron:Bool = false) -> some View {
         HStack {
             Text(label).font(uiFont(11.5)).foregroundStyle(Theme.text2)
             Spacer(minLength:5)
             Text(value).font(mono(11,.medium)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.78)
+            if chevron {
+                Image(systemName:"chevron.right").font(.system(size:9,weight:.semibold)).foregroundStyle(Theme.text3)
+            }
         }
     }
 }

@@ -17,6 +17,7 @@ final class AppState {
     var route: Route?
     let smart = SmartCleanup()
     let uninstaller = Uninstaller()
+    let memoryApps = MemoryApps()
 
     enum Route: Equatable {
         case smart([URL])
