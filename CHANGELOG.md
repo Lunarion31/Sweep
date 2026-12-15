@@ -2,6 +2,10 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.3.1] - 2026-12-15
+
+- Click Memory in the menu bar panel to see the apps using the most memory, their helpers and browser tabs included, and quit one right there. Thanks to @Karahann for this, Sweep's first outside contribution
+
 ## [1.3.0] - 2026-12-14
 
 - Sweep for Windows and Linux: a native app with Clean Up, Smart Cleanup (with Ask an AI), Uninstall Apps, Large Files, Duplicates, Storage Map and Recently Removed. Download the .zip for Windows, or the .deb or .tar.gz for Linux
