@@ -107,6 +107,19 @@ struct PillStat: View {
 struct MainView: View {
     @Environment(AppState.self) var state
     @State private var tool: Tool?
+    @AppStorage("announcedDesktop") private var announcedDesktop = false
+
+    /// Tells each user once that Sweep also runs on Windows and Linux.
+    private func announceDesktop() async {
+        guard !announcedDesktop else { return }
+        try? await Task.sleep(for: .seconds(1.5))
+        guard state.banner == nil else { return }
+        announcedDesktop = true
+        withAnimation(.snappy) {
+            state.banner = Banner(message: "Sweep is now available for Windows and Linux", entries: [],
+                                  link: ("Download", URL(string: "https://github.com/Lunarion31/Sweep/releases/latest")!))
+        }
+    }
     @ObservedObject private var updates = UpdateController.shared
     init(initialTool: Tool = .cleanUp) { _tool = State(initialValue: initialTool) }
 
@@ -146,6 +159,7 @@ struct MainView: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
             .background { PageBackdrop().ignoresSafeArea() }
             .overlay(alignment:.top) { Toast().padding(.top,8) }
+            .task { await announceDesktop() }
         }
         .tint(Theme.accent)
         .sweepControls()
@@ -192,6 +206,12 @@ struct Toast: View {
                     .shadow(color: b.isError ? Theme.review : Theme.safe, radius: 4)
                 Text(b.message).font(uiFont(12.5, .medium)).lineLimit(2)
                 let trashed = b.entries.filter { $0.trashPath != nil }
+                if let link = b.link {
+                    Button(link.title, systemImage: "arrow.up.right") {
+                        NSWorkspace.shared.open(link.url)
+                        state.banner = nil
+                    }
+                }
                 if let date = state.confirmed("Toast") {
                     HoldButton(title: "Deleted", permanent: true, width: 170, disabled: true, completed: date) {}
                 } else if !trashed.isEmpty {

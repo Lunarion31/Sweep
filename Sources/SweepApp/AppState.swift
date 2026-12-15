@@ -6,6 +6,8 @@ struct Banner: Identifiable {
     let message: String
     let entries: [HistoryEntry]
     var isError = false
+    /// An optional link, shown as a button (for announcements).
+    var link: (title: String, url: URL)? = nil
 }
 
 @MainActor
