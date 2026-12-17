@@ -117,7 +117,7 @@ Recently Removed shows a timeline of everything Sweep moved to the Trash. Restor
 ![Recently Removed](Previews/History.png)
 
 ### Menu bar
-The menu bar app shows free space, how much is ready to clear, and memory and CPU use at a glance. Click **Memory** to see the apps using the most memory, helpers and browser tabs included, and quit one right there. Quitting works like the app's own Quit, so it can still ask to save your work.
+Click the Sweep icon to see free space, how much is ready to clear, and memory and CPU use at a glance. To keep free space visible next to the icon, turn on **Free space in the menu bar** in Settings. Click **Memory** to see the apps using the most memory, helpers and browser tabs included, and quit one right there. Quitting works like the app's own Quit, so it can still ask to save your work.
 
 <img src="Previews/Menu.png" width="431" alt="Menu bar panel">
 

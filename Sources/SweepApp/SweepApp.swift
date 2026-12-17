@@ -106,13 +106,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 struct MenuLabel: View {
+    static let freeSpaceKey = "menuBarFreeSpace"
+    static let icon: NSImage = {
+        let image = NSImage(size: NSSize(width: 15, height: 15), flipped: true) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(cgPath: SweepMark().path(in: rect).cgPath).fill()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Sweep"
+        return image
+    }()
     @Environment(AppState.self) var state
+    @AppStorage(freeSpaceKey) private var showsFreeSpace = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 3) {
-            SweepMark().fill(.primary).frame(width:15,height:15)
-            Text(FS.format(state.disk.free))
+            Image(nsImage: Self.icon)
+            if showsFreeSpace { Text(FS.format(state.disk.free)) }
         }
         .onAppear {
             AppDelegate.state = state
