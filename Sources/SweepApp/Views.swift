@@ -366,7 +366,7 @@ struct CleanUpView: View {
                         if state.scanning {
                             Working(status: state.scanStatus)
                         } else if state.lastScan != nil {
-                            if visible.isEmpty && blocked.isEmpty && state.queue.items.isEmpty {
+                            if visible.isEmpty && blocked.isEmpty && state.queue.items.isEmpty && !state.showsSnapshots {
                                 EmptyCard(symbol: "checkmark.seal", title: "No cleanup items found")
                             }
                             if !safe.isEmpty {
@@ -374,6 +374,9 @@ struct CleanUpView: View {
                             }
                             if !review.isEmpty {
                                 CleanupGroup(categories:review,review:true)
+                            }
+                            if state.showsSnapshots {
+                                SnapshotsCard()
                             }
                             if !blocked.isEmpty {
                                 HStack(spacing:12) {
