@@ -15,7 +15,7 @@ extension FS {
             var found = Found()
             root.path.withCString { path in
                 var st = stat()
-                if lstat(path, &st) == 0 { found.count(st) { Array(UnsafeBufferPointer(start: path, count: strlen(path))) } }
+                if lstat(path, &st) == 0 { found.count(st, name: path) }
             }
             if queue.record(found, root: i, reader: i % readers) { finished?(i) }
         }
@@ -23,7 +23,9 @@ extension FS {
             let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 16, alignment: 16)
             defer { buffer.deallocate() }
             while let folder = queue.next(reader) {
-                if queue.finish(folder, found: contents(of: folder.path, buffer: buffer), reader: reader) { finished?(folder.root) }
+                let path = folder.path
+                let found = bulkContents(of: path, buffer: buffer) ?? contents(of: path)
+                if queue.finish(folder, path: path, found: found, reader: reader) { finished?(folder.root) }
             }
         }
         return queue.totals
@@ -32,18 +34,27 @@ extension FS {
     /// A path as the file system spells it, without a terminating zero. Names needn't be valid UTF-8.
     private typealias RawPath = [CChar]
 
+    /// A folder to read. Those beside each other share the path of their parent, as there can be very many.
+    private struct Folder {
+        let root: Int
+        let parent: RawPath
+        let name: RawPath
+        var path: RawPath { parent.isEmpty ? name : parent + [CChar(UInt8(ascii: "/"))] + name }
+    }
+
     /// What one folder holds.
     private struct Found {
         var allocated: Int64 = 0
         /// Files with more than one hard link, which may already count for another root.
         var links: [(dev: dev_t, ino: UInt64, blocks: Int64)] = []
+        /// Names of the folders in it.
         var folders: [RawPath] = []
 
-        mutating func count(_ st: stat, path: () -> RawPath) {
+        mutating func count(_ st: stat, name: UnsafePointer<CChar>) {
             let blocks = Int64(st.st_blocks) * 512
             switch st.st_mode & S_IFMT {
             case S_IFLNK: break
-            case S_IFDIR: allocated += blocks; folders.append(path())
+            case S_IFDIR: allocated += blocks; folders.append(Array(UnsafeBufferPointer(start: name, count: strlen(name))))
             case _ where st.st_nlink > 1: links.append((st.st_dev, st.st_ino, st.st_blocks))
             default: allocated += blocks
             }
@@ -52,7 +63,8 @@ extension FS {
 
     /// Reads one folder, not the folders in it, through a buffer of fixed size. `fts` gets its sizes from
     /// the same call, but keeps a record of every entry in a folder: too much with several readers.
-    private static func contents(of folder: RawPath, buffer: UnsafeMutableRawBufferPointer) -> Found {
+    /// Nil if the file system fails partway, since what it left out is unknown.
+    private static func bulkContents(of folder: RawPath, buffer: UnsafeMutableRawBufferPointer) -> Found? {
         var found = Found()
         let fd = open(folder + [0], O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { return found }
@@ -64,7 +76,7 @@ extension FS {
         wanted.fileattr = attrgroup_t(ATTR_FILE_LINKCOUNT | ATTR_FILE_ALLOCSIZE)
         while true {
             let count = getattrlistbulk(fd, &wanted, buffer.baseAddress!, buffer.count, 0)
-            guard count > 0 else { return found }
+            guard count > 0 else { return count == 0 ? found : nil }
             var entry = UnsafeRawPointer(buffer.baseAddress!)
             for _ in 0..<count {
                 let (name, bulk) = parse(entry, wanted)
@@ -72,9 +84,25 @@ extension FS {
                 guard let name else { continue }
                 var st = stat()
                 if let bulk { st = bulk } else if fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW) != 0 { continue }
-                found.count(st) { folder + [CChar(UInt8(ascii: "/"))] + UnsafeBufferPointer(start: name, count: strlen(name)) }
+                found.count(st, name: name)
             }
         }
+    }
+
+    /// The same, one entry at a time.
+    private static func contents(of folder: RawPath) -> Found {
+        var found = Found()
+        let fd = open(folder + [0], O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return found }
+        guard let entries = fdopendir(fd) else { close(fd); return found }
+        defer { closedir(entries) }
+        while let entry = readdir(entries) {
+            let name = UnsafeRawPointer(entry).advanced(by: MemoryLayout<dirent>.offset(of: \.d_name)!).assumingMemoryBound(to: CChar.self)
+            var st = stat()
+            if strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW) != 0 { continue }
+            found.count(st, name: name)
+        }
+        return found
     }
 
     /// The name of one `getattrlistbulk` entry, and the parts of its `stat` that sizes need.
@@ -101,11 +129,11 @@ extension FS {
         case VDIR.rawValue where returned.dirattr == wanted.dirattr:
             st.st_mode = S_IFDIR
             guard take(UInt32.self) & UInt32(DIR_MNTSTATUS_MNTPOINT) == 0 else { return (name, nil) }
-            st.st_blocks = take(off_t.self) / 512
+            st.st_blocks = (take(off_t.self) + 511) / 512
         case VREG.rawValue where returned.fileattr == wanted.fileattr:
             st.st_mode = S_IFREG
             st.st_nlink = nlink_t(clamping: take(UInt32.self))
-            st.st_blocks = take(off_t.self) / 512
+            st.st_blocks = (take(off_t.self) + 511) / 512
         default:
             return (name, nil)
         }
@@ -119,14 +147,22 @@ extension FS {
     /// largest pile, which is the part farthest from where its owner is.
     private final class FolderQueue: @unchecked Sendable {
         private let condition = NSCondition()
-        private var piles: [[(root: Int, path: RawPath)]]
+        private var piles: [[Folder]]
         private var reading = 0
         /// Folders of each root that are waiting or being read.
         private var open: [Int]
         /// The root each hard-linked file counts for: the first one in the list that has turned up so far.
-        /// There can be hundreds of thousands, so each takes little space; 32 bits hold the blocks of a 2 TB file.
-        private var owners: [dev_t: [UInt64: (root: Int32, blocks: UInt32)]] = [:]
+        /// There can be hundreds of thousands, so each takes little space.
+        private var owners: [dev_t: [UInt64: Owner]] = [:]
         private(set) var totals: [Int64]
+
+        private struct Owner {
+            /// The root in the upper 24 bits, the file's blocks in the lower 40: enough for 562 TB.
+            private let bits: UInt64
+            init(root: Int, blocks: Int64) { bits = UInt64(root) << 40 | UInt64(blocks) & (1 << 40 - 1) }
+            var root: Int { Int(bits >> 40) }
+            var bytes: Int64 { Int64(bits & (1 << 40 - 1)) * 512 }
+        }
 
         init(roots: Int, readers: Int) {
             piles = Array(repeating: [], count: readers)
@@ -135,7 +171,7 @@ extension FS {
         }
 
         /// The next folder to read, or nil when every folder has been read.
-        func next(_ reader: Int) -> (root: Int, path: RawPath)? {
+        func next(_ reader: Int) -> Folder? {
             condition.lock(); defer { condition.unlock() }
             while piles[reader].isEmpty {
                 let largest = piles.indices.max { piles[$0].count < piles[$1].count }!
@@ -154,32 +190,31 @@ extension FS {
         }
 
         /// Records what a folder from `next` holds. True if it was the last one of its root.
-        func finish(_ folder: (root: Int, path: RawPath), found: Found, reader: Int) -> Bool {
+        func finish(_ folder: Folder, path: RawPath, found: Found, reader: Int) -> Bool {
             condition.lock(); defer { condition.unlock() }
             reading -= 1
             open[folder.root] -= 1
-            return add(found, folder.root, reader)
+            return add(found, in: path, folder.root, reader)
         }
 
         /// Records a root itself. True if there is nothing to read in it.
         func record(_ found: Found, root: Int, reader: Int) -> Bool {
             condition.lock(); defer { condition.unlock() }
-            return add(found, root, reader)
+            return add(found, in: [], root, reader)
         }
 
-        private func add(_ found: Found, _ root: Int, _ reader: Int) -> Bool {
+        private func add(_ found: Found, in parent: RawPath, _ root: Int, _ reader: Int) -> Bool {
             totals[root] += found.allocated
             for link in found.links {
                 if let owner = owners[link.dev]?[link.ino] {
                     if owner.root <= root { continue }
-                    totals[Int(owner.root)] -= Int64(owner.blocks) * 512
+                    totals[owner.root] -= owner.bytes
                 }
-                let blocks = UInt32(clamping: link.blocks)
-                owners[link.dev, default: [:]][link.ino] = (Int32(root), blocks)
-                totals[root] += Int64(blocks) * 512
+                owners[link.dev, default: [:]][link.ino] = Owner(root: root, blocks: link.blocks)
+                totals[root] += link.blocks * 512
             }
             open[root] += found.folders.count
-            piles[reader] += found.folders.map { (root, $0) }
+            for name in found.folders { piles[reader].append(Folder(root: root, parent: parent, name: name)) }
             if reading == 0 || !found.folders.isEmpty { condition.broadcast() }
             return open[root] == 0
         }
