@@ -44,7 +44,6 @@ final class AppState {
     var queue = RemovalQueue()
     var dismissedProjects: Set<String> = []
     var scanning = false
-    @ObservationIgnored private var scanTask: Task<Void, Never>?
     var scanStatus = ""
     var lastScan: Date?
 
@@ -151,9 +150,9 @@ final class AppState {
         slicesDone = []
         groupEntries = [:]
         partialGroups = []
-        Task.detached(priority: .userInitiated) { [scanTask] in
+        Task.detached(priority: .userInitiated) {
             // Together they would only slow each other down, and the list takes a fraction of the time.
-            await scanTask?.value
+            while await self.scanning { try? await Task.sleep(for: .milliseconds(20)) }
             Breakdown.measure(onEntries: { id, rows in
                 DispatchQueue.main.async { self.groupEntries[id] = rows }
             }, onPartial: { id in
@@ -210,7 +209,7 @@ final class AppState {
         guard !scanning else { return }
         scanning = true
         scanStatus = "Starting…"
-        scanTask = Task.detached(priority: .userInitiated) {
+        Task.detached(priority: .userInitiated) {
             let cats = Scanner.scan { name in Task { @MainActor in self.scanStatus = "Checked \(name)" } }
             await MainActor.run {
                 self.dismissedProjects.removeAll()
