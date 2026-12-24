@@ -83,7 +83,7 @@ final class ScanFixtureTests: XCTestCase {
         XCTAssertEqual(found.items.count, rels.count, found.id, file: file, line: line)
         XCTAssertEqual(found.items.map(\.bytes), found.items.map(\.bytes).sorted(by: >), found.id, file: file, line: line)
         XCTAssertEqual(found.bytes, found.items.reduce(0) { $0 + $1.bytes }, found.id, file: file, line: line)
-        // A file linked into two items belongs to the first category that lists it, and there to the first item.
+        // A file linked into two items belongs to a review category if any lists it, then to the first category, then to the first item.
         let listing = Set(rels.map { ($0 as NSString).deletingLastPathComponent }).flatMap { parent in
             ((try? fm.contentsOfDirectory(atPath: home.path + "/" + parent)) ?? []).map { parent + "/" + $0 }
         }
@@ -134,6 +134,9 @@ final class ScanFixtureTests: XCTestCase {
             }
         }
         try write("Library/Logs/zz.shared/own")
+        // One file is all that these two hold. The review item keeps it, so the safe one isn't offered.
+        try fm.createDirectory(at: home.appendingPathComponent("Library/Caches/zz.sweep.onlyShared"), withIntermediateDirectories: true)
+        try fm.linkItem(at: write("Downloads/Shared.dmg", bytes: 4096), to: home.appendingPathComponent("Library/Caches/zz.sweep.onlyShared/f"))
         for name in ["linkA", "linkB"] { try write("Library/Caches/zz.sweep.\(name)/own") }
         try fm.createSymbolicLink(atPath: home.path + "/Library/Caches/zz.sweep.linkB/out", withDestinationPath: plain.path)
         try fm.createSymbolicLink(atPath: home.path + "/Library/Caches/zz.sweep.linkB/loop", withDestinationPath: home.path)
@@ -199,17 +202,17 @@ final class ScanFixtureTests: XCTestCase {
         func check(_ id: String, _ safety: String, _ rels: Set<String>, noAccess: Bool = false, line: UInt = #line) throws {
             try assert(report.removeValue(forKey: id), safety, rels, noAccess: noAccess, counted: &counted, line: line)
         }
+        try check("xcode-archives", "review", [], noAccess: true)
+        try check("old-installers", "review", ["Downloads/Old.dmg", "Downloads/Shared.dmg"])
+        try check("node-modules", "review", ["code/web/old/node_modules", "code/web/deep/er/old/node_modules", "shallow/node_modules"])
+        try check("cargo-target", "review", ["code/rust/target"])
+        try check("python-envs", "review", ["code/py/.venv"])
+        try check("ai-models", "review", [".ollama/models"])
         try check("app-caches", "safe", Set(["many", "deep", "odd", "linkA", "linkB"].map { "Library/Caches/zz.sweep." + $0 }))
         try check("logs", "safe", ["Library/Logs/zz.locked", "Library/Logs/zz.shared", "Library/Logs/single.log"])
         try check("package-caches", "safe", [".npm/_cacache", ".cache/uv", "Library/Caches/Homebrew"])
         let windsurf = NSWorkspace.shared.runningApplications.contains { $0.localizedName?.lowercased().hasPrefix("windsurf") == true }
         try check("editor-caches", "safe", windsurf ? [] : ["Library/Application Support/Windsurf/GPUCache"])
-        try check("xcode-archives", "review", [], noAccess: true)
-        try check("old-installers", "review", ["Downloads/Old.dmg"])
-        try check("node-modules", "review", ["code/web/old/node_modules", "code/web/deep/er/old/node_modules", "shallow/node_modules"])
-        try check("cargo-target", "review", ["code/rust/target"])
-        try check("python-envs", "review", ["code/py/.venv"])
-        try check("ai-models", "review", [".ollama/models"])
         for (id, category) in report {
             XCTAssertEqual(category.items, [], id)
             XCTAssertFalse(category.noAccess, id)

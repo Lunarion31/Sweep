@@ -162,7 +162,10 @@ public enum Scanner {
         let ctx = ScanContext.current()
         let rules = Rules.all
         let collected = rules.map { $0.collect(ctx) }
-        let targets = collected.enumerated().flatMap { i, c in c.urls.filter(Protection.allowed).map { (rule: i, url: $0) } }
+        // A file linked into several items counts for the first. Put review first: removing only the safe copy
+        // frees nothing, and an item that holds nothing else must not be preselected.
+        let order = rules.indices.filter { rules[$0].safety == .review } + rules.indices.filter { rules[$0].safety == .safe }
+        let targets = order.flatMap { i in collected[i].urls.filter(Protection.allowed).map { (rule: i, url: $0) } }
         var unread = rules.indices.map { i in targets.count { $0.rule == i } }
         for (rule, count) in zip(rules, unread) where count == 0 { progress?(rule.name) }
         let lock = NSLock()
@@ -172,7 +175,8 @@ public enum Scanner {
             if done { progress?(rules[rule].name) }
         }
         var items = [[CleanItem]](repeating: [], count: rules.count)
-        for (target, size) in zip(targets, sizes) where size > 0 {
+        // Check again: something may have been added to Never Touch while the sizes were read.
+        for (target, size) in zip(targets, sizes) where size > 0 && Protection.allowed(target.url) {
             items[target.rule].append(CleanItem(path: target.url.standardizedFileURL.path, size: size))
         }
         return rules.enumerated().map { i, rule in
