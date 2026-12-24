@@ -10,18 +10,18 @@ extension FS {
     /// a file linked into two of them counts for the first, whichever thread sees it first.
     /// `finished(index)` is called from any thread once that root has been read.
     static func sizes(of roots: [URL], finished: ((Int) -> Void)? = nil) -> [Int64] {
-        let queue = FolderQueue(roots: roots.count)
+        let queue = FolderQueue(roots: roots.count, readers: readers)
         for (i, root) in roots.enumerated() {
             var found = Found()
             root.path.withCString { path in
                 var st = stat()
                 if lstat(path, &st) == 0 { found.count(st) { Array(UnsafeBufferPointer(start: path, count: strlen(path))) } }
             }
-            if queue.record(found, root: i) { finished?(i) }
+            if queue.record(found, root: i, reader: i % readers) { finished?(i) }
         }
-        DispatchQueue.concurrentPerform(iterations: readers) { _ in
-            while let folder = queue.next() {
-                if queue.finish(folder, found: contents(of: folder.path)) { finished?(folder.root) }
+        DispatchQueue.concurrentPerform(iterations: readers) { reader in
+            while let folder = queue.next(reader) {
+                if queue.finish(folder, found: contents(of: folder.path), reader: reader) { finished?(folder.root) }
             }
         }
         var counted: Set<LinkTracker.ID> = []
@@ -76,47 +76,62 @@ extension FS {
     }
 
     /// Folders waiting to be read, and what has been found under each root.
+    ///
+    /// Each reader has its own pile and works through one subtree at a time. Two readers in neighboring
+    /// folders would wait for the same file system nodes, so one that runs out takes the older half of the
+    /// largest pile, which is the part farthest from where its owner is.
     private final class FolderQueue: @unchecked Sendable {
         private let condition = NSCondition()
-        private var waiting: [(root: Int, path: RawPath)] = []
+        private var piles: [[(root: Int, path: RawPath)]]
         private var reading = 0
         /// Folders of each root that are waiting or being read.
         private var open: [Int]
         private(set) var totals: [Found]
 
-        init(roots: Int) {
+        init(roots: Int, readers: Int) {
+            piles = Array(repeating: [], count: readers)
             open = Array(repeating: 0, count: roots)
             totals = Array(repeating: Found(), count: roots)
         }
 
         /// The next folder to read, or nil when every folder has been read.
-        func next() -> (root: Int, path: RawPath)? {
+        func next(_ reader: Int) -> (root: Int, path: RawPath)? {
             condition.lock(); defer { condition.unlock() }
-            while waiting.isEmpty && reading > 0 { condition.wait() }
-            guard let folder = waiting.popLast() else { return nil }
+            while piles[reader].isEmpty {
+                let largest = piles.indices.max { piles[$0].count < piles[$1].count }!
+                if !piles[largest].isEmpty {
+                    let half = (piles[largest].count + 1) / 2
+                    piles[reader] = Array(piles[largest].prefix(half))
+                    piles[largest].removeFirst(half)
+                } else if reading > 0 {
+                    condition.wait()
+                } else {
+                    return nil
+                }
+            }
             reading += 1
-            return folder
+            return piles[reader].removeLast()
         }
 
         /// Records what a folder from `next` holds. True if it was the last one of its root.
-        func finish(_ folder: (root: Int, path: RawPath), found: Found) -> Bool {
+        func finish(_ folder: (root: Int, path: RawPath), found: Found, reader: Int) -> Bool {
             condition.lock(); defer { condition.unlock() }
             reading -= 1
             open[folder.root] -= 1
-            return add(found, folder.root)
+            return add(found, folder.root, reader)
         }
 
         /// Records a root itself. True if there is nothing to read in it.
-        func record(_ found: Found, root: Int) -> Bool {
+        func record(_ found: Found, root: Int, reader: Int) -> Bool {
             condition.lock(); defer { condition.unlock() }
-            return add(found, root)
+            return add(found, root, reader)
         }
 
-        private func add(_ found: Found, _ root: Int) -> Bool {
+        private func add(_ found: Found, _ root: Int, _ reader: Int) -> Bool {
             totals[root].allocated += found.allocated
             totals[root].links.merge(found.links) { first, _ in first }
             open[root] += found.folders.count
-            waiting += found.folders.map { (root, $0) }
+            piles[reader] += found.folders.map { (root, $0) }
             if reading == 0 || !found.folders.isEmpty { condition.broadcast() }
             return open[root] == 0
         }
