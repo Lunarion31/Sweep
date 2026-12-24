@@ -151,7 +151,7 @@ public enum ProjectFolder: String, CaseIterable, Sendable {
 
     static func discover(in home: URL, before cutoff: Date) -> [ProjectFolder: [URL]] {
         // Open the first levels one folder at a time, then walk what lies below them in parallel.
-        var steps: [Step] = [.open(home, level: 0)]
+        var steps: [Step] = [.open(home.path, level: 0)]
         for _ in 0..<2 { steps = expand(steps, deep: false, before: cutoff) }
         var found: [ProjectFolder: [URL]] = [:]
         for case .found(let kind, let url) in expand(steps, deep: true, before: cutoff) { found[kind, default: []].append(url) }
@@ -162,7 +162,8 @@ public enum ProjectFolder: String, CaseIterable, Sendable {
     private enum Step {
         case found(ProjectFolder, URL)
         /// A folder still to be walked. Things in the home folder are at level 1.
-        case open(URL, level: Int)
+        /// A path takes far less memory than a `URL` that holds what the walk looked up about it.
+        case open(String, level: Int)
     }
 
     private static func expand(_ steps: [Step], deep: Bool, before cutoff: Date) -> [Step] {
@@ -170,7 +171,7 @@ public enum ProjectFolder: String, CaseIterable, Sendable {
         let lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: steps.count) { i in
             let result = autoreleasepool {
-                if case .open(let folder, let level) = steps[i] { return walk(folder, level: level, deep: deep, before: cutoff) }
+                if case .open(let folder, let level) = steps[i] { return walk(URL(fileURLWithPath: folder, isDirectory: true), level: level, deep: deep, before: cutoff) }
                 return [steps[i]]
             }
             lock.withLock { results[i] = result }
@@ -184,18 +185,21 @@ public enum ProjectFolder: String, CaseIterable, Sendable {
             options: deep ? [.skipsPackageDescendants] : [.skipsSubdirectoryDescendants], errorHandler: { _, _ in true }) else { return [] }
         var steps: [Step] = []
         var skipNext = false
-        for case let url as URL in entries {
+        // What looking at an entry leaves behind adds up in a folder with very many.
+        while autoreleasepool(invoking: {
+            guard let url = entries.nextObject() as? URL else { return false }
             let level = level + entries.level
             let (found, enter) = look(at: url, level: level, before: cutoff)
             if let found { steps.append(.found(found, url)) }
             if !enter { entries.skipDescendants() }
-            if deep { continue }
+            if deep { return true }
             // After `skipDescendants` on a file, a deep walk skips the next folder beside it. Do the same here.
             guard let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]),
-                  v.isDirectory == true, v.isSymbolicLink != true else { skipNext = skipNext || !enter; continue }
-            if enter && !skipNext && v.isPackage != true { steps.append(.open(url, level: level)) }
+                  v.isDirectory == true, v.isSymbolicLink != true else { skipNext = skipNext || !enter; return true }
+            if enter && !skipNext && v.isPackage != true { steps.append(.open(url.path, level: level)) }
             skipNext = false
-        }
+            return true
+        }) {}
         return steps
     }
 
