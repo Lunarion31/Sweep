@@ -118,6 +118,13 @@ final class FolderReaderTests: XCTestCase {
         }
     }
 
+    func testLeavesOutFilesInAppsAndLibraries() throws {
+        for name in ["Tool.app", "Tool.APP", "Trip.photoslibrary", "Disk.sparsebundle", "Code.xcodeproj"] { try write("top/\(name)/Contents/f", 9000) }
+        let kept = try ["plain", "v1.2", "repo.git", "site.com"].map { try write("top/\($0)/f", 9000).path }
+        let found = FS.files(in: [root.appendingPathComponent("top")], FS.Search(minSize: 1, logical: true, skipHidden: true))
+        XCTAssertEqual(found.map(\.path).sorted(), kept.sorted())
+    }
+
     func testReadsVeryDeepFolders() throws {
         let deep = "deep" + String(repeating: "/d", count: 450)
         try write(deep + "/file", 9000)

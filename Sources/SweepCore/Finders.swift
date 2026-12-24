@@ -34,7 +34,7 @@ func isPackage(_ path: String) -> Bool {
     let ext = (path as NSString).pathExtension.lowercased()
     guard !ext.isEmpty else { return false }
     if let hit = packageCache.object(forKey: ext as NSString) { return hit.boolValue }
-    let yes = UTType(filenameExtension: ext)?.conforms(to: .package) == true
+    let yes = UTType(filenameExtension: ext, conformingTo: .directory)?.conforms(to: .package) == true
     packageCache.setObject(NSNumber(value: yes), forKey: ext as NSString)
     return yes
 }
