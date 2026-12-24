@@ -19,8 +19,10 @@ public struct FoundFile: Identifiable, Hashable, Sendable {
         self.path = path; self.size = size; self.logicalSize = logicalSize ?? size
         self.modified = modified; self.opened = opened
     }
-    init(_ e: FS.Entry) {
-        self.init(path: e.path, size: e.allocated, logicalSize: e.logical, modified: e.modified, opened: e.accessed)
+    init(path: String, stat: stat) {
+        func date(_ time: timespec) -> Date { Date(timeIntervalSince1970: TimeInterval(time.tv_sec)) }
+        self.init(path: path, size: Int64(stat.st_blocks) * 512, logicalSize: Int64(stat.st_size),
+                  modified: date(stat.st_mtimespec), opened: date(stat.st_atimespec))
     }
 }
 
@@ -42,7 +44,7 @@ public enum LargeFiles {
     public static func find(minSize: Int64 = 100 * 1_000_000, limit: Int = 500, progress: ((Int) -> Void)? = nil) -> [FoundFile] {
         let files = FS.files(in: [Paths.home], skipping: ["Library", ".Trash"].map { Paths.h($0).path },
                              FS.Search(minSize: minSize, logical: false, skipHidden: false), progress: progress)
-        return Array(files.filter { Protection.allowed(URL(fileURLWithPath: $0.path)) }.map(FoundFile.init).sorted { $0.size > $1.size }.prefix(limit))
+        return Array(files.filter { Protection.allowed(URL(fileURLWithPath: $0.path)) }.sorted { $0.size > $1.size }.prefix(limit))
     }
 }
 
@@ -60,7 +62,7 @@ public enum Duplicates {
     /// Byte-for-byte identical files: grouped by size, then by a partial hash, then by a full SHA-256.
     public static func find(roots: [URL] = defaultRoots, minSize: Int64 = 1_000_000, progress: ((String) -> Void)? = nil) -> [DuplicateGroup] {
         let files = FS.files(in: roots, FS.Search(minSize: minSize, logical: true, skipHidden: true)) { progress?("Looked at \($0) files") }
-            .filter { Protection.allowed(URL(fileURLWithPath: $0.path)) }.map(FoundFile.init)
+            .filter { Protection.allowed(URL(fileURLWithPath: $0.path)) }
         return groups(of: files, progress: progress)
     }
 

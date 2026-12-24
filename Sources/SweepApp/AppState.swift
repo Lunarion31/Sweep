@@ -192,7 +192,6 @@ final class AppState {
     // MARK: Clean Up
 
     var allItems: [CleanItem] { categories.flatMap(\.items) }
-    var foundTotal: Int64 { categories.reduce(0) { $0 + $1.total } }
     var cleanupSelection: [(String, Int64)] {
         let scanned = allItems.filter { selected.contains($0.path) && !queue.overlaps($0.path) }
         return scanned.map { ($0.path, $0.size) } + queue.items.map { ($0.path, $0.size) }

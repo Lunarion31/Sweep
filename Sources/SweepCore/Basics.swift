@@ -26,49 +26,6 @@ public enum Paths {
 /// Clones and snapshots share blocks with other files, so moving something to the Trash can
 /// free less than its size: treat these numbers as space used, not space guaranteed back.
 public enum FS {
-    public struct Entry {
-        public let path: String
-        /// 0 for the root passed to `walk`.
-        public let level: Int
-        public let stat: stat
-        public var isDirectory: Bool { stat.st_mode & S_IFMT == S_IFDIR }
-        public var isRegularFile: Bool { stat.st_mode & S_IFMT == S_IFREG }
-        public var isSymbolicLink: Bool { stat.st_mode & S_IFMT == S_IFLNK }
-        public var allocated: Int64 { Int64(stat.st_blocks) * 512 }
-        public var logical: Int64 { Int64(stat.st_size) }
-        public var modified: Date { Date(timeIntervalSince1970: TimeInterval(stat.st_mtimespec.tv_sec)) }
-        public var accessed: Date { Date(timeIntervalSince1970: TimeInterval(stat.st_atimespec.tv_sec)) }
-        public var name: String { (path as NSString).lastPathComponent }
-    }
-
-    public enum Step { case next, skipDescendants, stop }
-
-    /// One `lstat` per item, symlinks not followed. Directories are visited before their contents.
-    public static func walk(_ root: URL, onError: ((Error) -> Void)? = nil, visit: (Entry) -> Step) {
-        guard let path = strdup(root.path) else { return }
-        defer { free(path) }
-        var argv: [UnsafeMutablePointer<CChar>?] = [path, nil]
-        guard let fts = fts_open(&argv, FTS_PHYSICAL | FTS_NOCHDIR, nil) else {
-            onError?(error(errno)); return
-        }
-        defer { fts_close(fts) }
-        while let ent = fts_read(fts) {
-            let info = Int32(ent.pointee.fts_info)
-            if info == FTS_DP || info == FTS_DC { continue }
-            if info == FTS_DNR || info == FTS_ERR || info == FTS_NS {
-                onError?(error(ent.pointee.fts_errno))
-                if info != FTS_DNR { continue }
-            }
-            guard let st = ent.pointee.fts_statp?.pointee else { continue }
-            let entry = Entry(path: String(cString: ent.pointee.fts_path), level: Int(ent.pointee.fts_level), stat: st)
-            switch visit(entry) {
-            case .next: break
-            case .skipDescendants: fts_set(fts, ent, FTS_SKIP)
-            case .stop: return
-            }
-        }
-    }
-
     static func error(_ code: Int32) -> Error {
         switch code {
         case ENOENT, ENOTDIR: CocoaError(.fileReadNoSuchFile)

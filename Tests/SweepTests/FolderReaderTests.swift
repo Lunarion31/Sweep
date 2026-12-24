@@ -29,9 +29,25 @@ final class FolderReaderTests: XCTestCase {
         try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: root.appendingPathComponent(rel).path)
     }
 
+    /// Calls `visit` for everything in `folder`, a folder before what is in it. It returns whether to look inside.
+    private func walk(_ folder: URL, visit: (_ path: String, _ name: String, stat) -> Bool) {
+        var argv = [strdup(folder.path), nil]
+        defer { free(argv[0]) }
+        guard let fts = fts_open(&argv, FTS_PHYSICAL | FTS_NOCHDIR, nil) else { return }
+        defer { fts_close(fts) }
+        while let next = fts_read(fts) {
+            let entry = next.pointee
+            guard entry.fts_level > 0, [FTS_D, FTS_F, FTS_SL].contains(Int32(entry.fts_info)) else { continue }
+            let path = String(cString: entry.fts_path)
+            if !visit(path, (path as NSString).lastPathComponent, entry.fts_statp.pointee) { fts_set(fts, next, FTS_SKIP) }
+        }
+    }
+
     private func walked(_ url: URL) -> Int64 {
-        var total: Int64 = 0
-        FS.walk(url) { total += $0.isSymbolicLink ? 0 : $0.allocated; return .next }
+        var st = stat()
+        XCTAssertEqual(lstat(url.path, &st), 0)
+        var total = Int64(st.st_blocks) * 512
+        walk(url) { total += Int64($2.st_blocks) * 512; return true }
         return total
     }
 
@@ -74,13 +90,12 @@ final class FolderReaderTests: XCTestCase {
         for hidden in [true, false] {
             var expected: [String] = [], seen: Set<UInt64> = [], count = 0
             for top in roots {
-                FS.walk(top) { e in
-                    guard e.level > 0 else { return .next }
-                    if e.path == root.path + "/top2/no" || hidden && e.name.hasPrefix(".") { return .skipDescendants }
+                walk(top) { path, name, st in
+                    if path == root.path + "/top2/no" || hidden && name.hasPrefix(".") { return false }
                     count += 1
-                    if e.isDirectory { return e.name.hasSuffix(".sparsebundle") ? .skipDescendants : .next }
-                    if e.logical >= 30_000, e.stat.st_nlink == 1 || seen.insert(e.stat.st_ino).inserted { expected.append(e.path) }
-                    return .next
+                    if st.st_mode & S_IFMT == S_IFDIR { return !name.hasSuffix(".sparsebundle") }
+                    if st.st_size >= 30_000, st.st_nlink == 1 || seen.insert(st.st_ino).inserted { expected.append(path) }
+                    return true
                 }
             }
             var counts: [Int] = []
@@ -96,18 +111,18 @@ final class FolderReaderTests: XCTestCase {
         for i in 0..<30 { try write("d/s\(i % 4)/copy\(i)", 1_200_000, UInt8(i % 10)) }
         // The same first 64 KB, but not the same file.
         try (Data(repeating: 0, count: 1_100_000) + Data(repeating: 1, count: 100_000)).write(to: root.appendingPathComponent("d/almost"))
-        var walk: [String] = []
+        var paths: [String] = []
         let date = Date(timeIntervalSince1970: 1_700_000_000)
-        FS.walk(root.appendingPathComponent("d")) { if $0.isRegularFile { walk.append($0.path) }; return .next }
-        for path in walk { try fm.setAttributes([.modificationDate: date], ofItemAtPath: path) }
+        walk(root.appendingPathComponent("d")) { if $2.st_mode & S_IFMT == S_IFREG { paths.append($0) }; return true }
+        for path in paths { try fm.setAttributes([.modificationDate: date], ofItemAtPath: path) }
         let old = root.appendingPathComponent("d/s1/copy1").path
         try fm.setAttributes([.modificationDate: date.addingTimeInterval(-90)], ofItemAtPath: old)
         let groups = Duplicates.groups(of: FS.files(in: [root.appendingPathComponent("d")],
-                                                 FS.Search(minSize: 1_000_000, logical: true, skipHidden: true)).map(FoundFile.init))
+                                                 FS.Search(minSize: 1_000_000, logical: true, skipHidden: true)))
         XCTAssertEqual(groups.count, 10)
         for group in groups {
             let digit = try XCTUnwrap(Int(group.files[0].name.dropFirst(4))) % 10
-            let same = walk.filter { path in Int((path as NSString).lastPathComponent.dropFirst(4)).map { $0 % 10 == digit } == true }
+            let same = paths.filter { path in Int((path as NSString).lastPathComponent.dropFirst(4)).map { $0 % 10 == digit } == true }
             let expected = digit == 1 ? [old] + same.filter { $0 != old } : same
             XCTAssertEqual(group.files.map(\.path), expected)
             XCTAssertEqual(group.id, Duplicates.hash(expected[0]))

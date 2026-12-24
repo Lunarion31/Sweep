@@ -26,9 +26,9 @@ extension FS {
         let skipHidden: Bool
     }
 
-    /// Files in some folders, in the order `walk` meets them. Each hard-linked file is listed once.
+    /// Files in some folders, in the order a walk through one folder after the other meets them. Each hard-linked file is listed once.
     /// Packages count as one item, so files in them are left out. `progress` gets the number of items so far.
-    static func files(in roots: [URL], skipping: [String] = [], _ search: Search, progress: ((Int) -> Void)? = nil) -> [Entry] {
+    static func files(in roots: [URL], skipping: [String] = [], _ search: Search, progress: ((Int) -> Void)? = nil) -> [FoundFile] {
         let queue = read(roots, skipping: skipping, search: search, onError: nil,
                          progress: progress.map { report in { _, queue in report(queue.items) } }, finished: nil)
         progress?(queue.items)
@@ -36,11 +36,11 @@ extension FS {
         var linked: [dev_t: Set<UInt64>] = [:]
         return roots.flatMap { root in
             walkOrder(files.filter { $0.path.hasPrefix(root.path + "/") }, in: root.path)
-        }.filter { $0.stat.st_nlink == 1 || linked[$0.stat.st_dev, default: []].insert($0.stat.st_ino).inserted }
+        }.filter { $0.stat.st_nlink == 1 || linked[$0.stat.st_dev, default: []].insert($0.stat.st_ino).inserted }.map(FoundFile.init)
     }
 
     /// The threads find files in any order. This sorts them by the order of names in the folders they are in.
-    private static func walkOrder(_ files: [Entry], in folder: String) -> [Entry] {
+    private static func walkOrder(_ files: [Match], in folder: String) -> [Match] {
         guard files.count > 1 else { return files }
         var groups = Dictionary(grouping: files) { file in
             String(Substring(file.path.utf8.dropFirst(folder.utf8.count + 1).prefix { $0 != UInt8(ascii: "/") }))
@@ -128,6 +128,8 @@ extension FS {
         }
     }
 
+    private typealias Match = (path: String, stat: stat)
+
     /// What one folder holds.
     private struct Found {
         var allocated: Int64 = 0
@@ -138,7 +140,7 @@ extension FS {
         var folderCount = 0
         /// What a search looks at and finds.
         var items = 0
-        var files: [Entry] = []
+        var files: [Match] = []
         var errors: [Int32] = []
         private static let batch = 32
 
@@ -170,7 +172,7 @@ extension FS {
             case S_IFDIR: if strchr(name, Int32(UInt8(ascii: "."))) == nil || !isPackage(String(cString: name)) { addFolder(name) }
             case S_IFREG where (search.logical ? st.st_size : st.st_blocks * 512) >= search.minSize:
                 guard let st = complete() else { return }
-                files.append(Entry(path: String(cString: folder + [0]) + "/" + String(cString: name), level: 1, stat: st))
+                files.append((String(cString: folder + [0]) + "/" + String(cString: name), st))
             default: break
             }
         }
@@ -281,11 +283,11 @@ extension FS {
         private var owners: [dev_t: [UInt64: Owner]] = [:]
         private var totals: [Int64]
         private var looked = 0
-        private var matches: [Entry] = []
+        private var matches: [Match] = []
         private var stopped = false
         var sizes: [Int64] { condition.withLock { totals } }
         var items: Int { condition.withLock { looked } }
-        var files: [Entry] { condition.withLock { matches } }
+        var files: [Match] { condition.withLock { matches } }
 
         private struct Owner {
             /// The root in the upper 24 bits, the file's blocks in the lower 40: enough for 562 TB.
