@@ -10,11 +10,11 @@ extension FS {
     /// Folders in `skipping` count as empty. Stops early if the current task is cancelled.
     ///
     /// Meanwhile it calls these from any thread, one at a time: `onError(index, error)`, `progress(path, sizes)`
-    /// with the sizes so far, about ten times a second, and `finished(index, size)` once a root has been read.
-    /// That size can still go down, if a file in it turns out to be linked into an earlier root as well.
-    @discardableResult
+    /// about ten times a second, and `finished(index, sizes)` once a root has been read. `sizes` has what was found
+    /// in each root so far. A finished one can still go down until those before it are finished too, since a file
+    /// in it may turn out to be linked into one of them.
     public static func sizes(of roots: [URL], skipping: [String] = [], onError: ((Int, Error) -> Void)? = nil,
-                      progress: ((String, [Int64]) -> Void)? = nil, finished: ((Int, Int64) -> Void)? = nil) -> [Int64] {
+                      progress: ((String, [Int64]) -> Void)? = nil, finished: ((Int, [Int64]) -> Void)? = nil) -> [Int64] {
         read(roots, skipping: skipping, search: nil, onError: onError,
              progress: progress.map { report in { path, queue in report(path, queue.sizes) } }, finished: finished).sizes
     }
@@ -26,33 +26,16 @@ extension FS {
         let skipHidden: Bool
     }
 
-    /// Files in some folders, in the order a walk through one folder after the other meets them. Each hard-linked file is listed once.
+    /// Files in some folders, in the order a walk through one folder after the other meets them, each file once.
     /// Packages count as one item, so files in them are left out. `progress` gets the number of items so far.
     static func files(in roots: [URL], skipping: [String] = [], _ search: Search, progress: ((Int) -> Void)? = nil) -> [FoundFile] {
         let queue = read(roots, skipping: skipping, search: search, onError: nil,
                          progress: progress.map { report in { _, queue in report(queue.items) } }, finished: nil)
         progress?(queue.items)
-        let files = queue.files
-        var linked: [dev_t: Set<UInt64>] = [:]
-        return roots.flatMap { root in
-            walkOrder(files.filter { $0.path.hasPrefix(root.path + "/") }, in: root.path)
-        }.filter { $0.stat.st_nlink == 1 || linked[$0.stat.st_dev, default: []].insert($0.stat.st_ino).inserted }.map(FoundFile.init)
-    }
-
-    /// The threads find files in any order. This sorts them by the order of names in the folders they are in.
-    private static func walkOrder(_ files: [Match], in folder: String) -> [Match] {
-        guard files.count > 1 else { return files }
-        var groups = Dictionary(grouping: files) { file in
-            String(Substring(file.path.utf8.dropFirst(folder.utf8.count + 1).prefix { $0 != UInt8(ascii: "/") }))
-        }
-        var names = Array(groups.keys)
-        if names.count > 1, let entries = opendir(folder) {
-            defer { closedir(entries) }
-            names = []
-            while let entry = readdir(entries) { names.append(String(cString: name(of: entry))) }
-            names += groups.keys.sorted()  // Gone by now.
-        }
-        return names.flatMap { name in groups.removeValue(forKey: name).map { walkOrder($0, in: folder + "/" + name) } ?? [] }
+        var seen: [dev_t: Set<UInt64>] = [:]
+        return queue.files.sorted { $0.order.lexicographicallyPrecedes($1.order) }
+            .filter { seen[$0.stat.st_dev, default: []].insert($0.stat.st_ino).inserted }
+            .map { FoundFile(path: $0.path, stat: $0.stat) }
     }
 
     /// Where storage is mounted that isn't on a disk of this Mac, such as a connected iPhone or a server.
@@ -68,24 +51,23 @@ extension FS {
 
     /// Reads every folder in `roots` once, with several threads.
     private static func read(_ roots: [URL], skipping: [String], search: Search?, onError: ((Int, Error) -> Void)?,
-                             progress: ((String, FolderQueue) -> Void)?, finished: ((Int, Int64) -> Void)?) -> FolderQueue {
+                             progress: ((String, FolderQueue) -> Void)?, finished: ((Int, [Int64]) -> Void)?) -> FolderQueue {
         let queue = FolderQueue(roots: roots.count, readers: readers)
         let calls = NSLock()
-        func record(_ found: Found, _ path: RawPath, _ root: Int, _ reader: Int) {
-            if let onError, !found.errors.isEmpty { calls.withLock { found.errors.forEach { onError(root, error($0)) } } }
-            if let size = queue.record(found, in: path, root: root, reader: reader), let finished {
-                calls.withLock { finished(root, size) }
-            }
+        func record(_ found: Found, in folder: Folder, _ reader: Int) {
+            if let onError, !found.errors.isEmpty { calls.withLock { found.errors.forEach { onError(folder.root, error($0)) } } }
+            if queue.record(found, in: folder, reader: reader), let finished { calls.withLock { finished(folder.root, queue.sizes) } }
         }
         for (i, root) in roots.enumerated() {
-            var found = Found()
+            var found = Found(position: search.map { _ in UInt32(i) })
+            let parent = Folder(root: i, path: [], order: [])
             root.path.withCString { path in
                 var st = stat()
                 if lstat(path, &st) != 0 { found.errors.append(errno) } else if search == nil || st.st_mode & S_IFMT == S_IFDIR {
-                    found.count(st, name: path)
+                    found.count(st, name: path, in: parent)
                 }
             }
-            record(found, [], i, i % readers)
+            record(found, in: parent, i % readers)
         }
         let skipping = skipping.map { Array($0.utf8CString.dropLast()) }
         withUnsafeCurrentTask { task in
@@ -93,13 +75,13 @@ extension FS {
                 let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 16, alignment: 16)
                 defer { buffer.deallocate() }
                 var last = ContinuousClock.now
-                while let (root, path) = queue.next(reader) {
+                while let folder = queue.next(reader) {
                     if task?.isCancelled == true { queue.stop(); break }
-                    let found = skipping.contains(path) ? Found()
-                        : bulkContents(of: path, search, buffer: buffer) ?? contents(of: path, search)
-                    record(found, path, root, reader)
+                    let found = skipping.contains(folder.path) ? Found()
+                        : bulkContents(of: folder, search, buffer: buffer) ?? contents(of: folder, search)
+                    record(found, in: folder, reader)
                     if reader == 0, let progress, last.duration(to: .now) >= .milliseconds(100) {
-                        calls.withLock { progress(String(cString: path + [0]), queue) }
+                        calls.withLock { progress(String(cString: folder.path + [0]), queue) }
                         last = .now
                     }
                 }
@@ -111,32 +93,43 @@ extension FS {
     /// A path as the file system spells it, without a terminating zero. Names needn't be valid UTF-8.
     private typealias RawPath = [CChar]
 
+    private struct Folder {
+        let root: Int
+        let path: RawPath
+        /// For a search: the positions, each in its parent, of the folders that lead here. They sort as a walk goes.
+        let order: [UInt32]
+    }
+
     /// Folders beside each other that wait to be read. There can be very many, so they share the path of their
     /// parent, and their names share one array.
     private struct Batch {
-        let root: Int
-        let parent: RawPath
+        let parent: Folder
         /// Each name ends in a zero.
-        var names: RawPath
+        var names: RawPath = []
+        /// Empty unless it's a search.
+        var positions: [UInt32] = []
 
-        /// Takes out the last folder and returns its path.
-        mutating func removeLast() -> RawPath {
+        /// Takes out the last folder.
+        mutating func removeLast() -> Folder {
             names.removeLast()
             let start = names.lastIndex(of: 0).map { $0 + 1 } ?? 0
             defer { names.removeSubrange(start...) }
-            return parent.isEmpty ? Array(names[start...]) : parent + [CChar(UInt8(ascii: "/"))] + names[start...]
+            let path = parent.path.isEmpty ? Array(names[start...]) : parent.path + [CChar(UInt8(ascii: "/"))] + names[start...]
+            return Folder(root: parent.root, path: path, order: positions.popLast().map { parent.order + [$0] } ?? [])
         }
     }
 
-    private typealias Match = (path: String, stat: stat)
+    private typealias Match = (order: [UInt32], path: String, stat: stat)
 
     /// What one folder holds.
     private struct Found {
+        /// For a search: where in its folder the current entry is.
+        var position: UInt32?
         var allocated: Int64 = 0
         /// Files with more than one hard link, which may already count for another root.
         var links: [(dev: dev_t, ino: UInt64, blocks: Int64)] = []
-        /// Names of the folders in it, up to `batch` in each array, each ending in a zero.
-        var folders: [RawPath] = []
+        /// The folders in it, up to `batch` in each.
+        var folders: [Batch] = []
         var folderCount = 0
         /// What a search looks at and finds.
         var items = 0
@@ -145,41 +138,47 @@ extension FS {
         private static let batch = 32
 
         /// Counts one entry of `folder`, or looks at it for a search. `known` is what is known of its `stat`.
-        mutating func add(_ name: UnsafePointer<CChar>, _ known: stat?, in folder: RawPath, _ fd: Int32, _ search: Search?) {
+        mutating func add(_ name: UnsafePointer<CChar>, _ known: stat?, in folder: Folder, _ fd: Int32, _ search: Search?) {
+            position? += 1
             func complete() -> stat? {
                 var st = stat()
                 return fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW) == 0 ? st : nil
             }
             guard let st = known ?? complete() else { errors.append(errno); return }
-            if let search { match(st, name: name, in: folder, search, complete: complete) } else { count(st, name: name) }
+            if let search { match(st, name: name, in: folder, search, complete: complete) } else { count(st, name: name, in: folder) }
         }
 
-        mutating func count(_ st: stat, name: UnsafePointer<CChar>) {
+        mutating func count(_ st: stat, name: UnsafePointer<CChar>, in folder: Folder) {
             let blocks = Int64(st.st_blocks) * 512
             switch st.st_mode & S_IFMT {
             case S_IFLNK: break
-            case S_IFDIR: allocated += blocks; addFolder(name)
+            case S_IFDIR: allocated += blocks; addFolder(name, in: folder)
             case _ where st.st_nlink > 1: links.append((st.st_dev, st.st_ino, st.st_blocks))
             default: allocated += blocks
             }
         }
 
         /// The same for a search. `complete` gives the whole `stat` of a file, which has its dates.
-        mutating func match(_ st: stat, name: UnsafePointer<CChar>, in folder: RawPath, _ search: Search, complete: () -> stat?) {
+        mutating func match(_ st: stat, name: UnsafePointer<CChar>, in folder: Folder, _ search: Search, complete: () -> stat?) {
             if search.skipHidden && name.pointee == CChar(UInt8(ascii: ".")) { return }
             items += 1
+            func wanted(_ st: stat) -> Bool {
+                st.st_mode & S_IFMT == S_IFREG && (search.logical ? st.st_size : st.st_blocks * 512) >= search.minSize
+            }
             switch st.st_mode & S_IFMT {
-            case S_IFDIR: if strchr(name, Int32(UInt8(ascii: "."))) == nil || !isPackage(String(cString: name)) { addFolder(name) }
-            case S_IFREG where (search.logical ? st.st_size : st.st_blocks * 512) >= search.minSize:
-                guard let st = complete() else { return }
-                files.append((String(cString: folder + [0]) + "/" + String(cString: name), st))
+            case S_IFDIR: if strchr(name, Int32(UInt8(ascii: "."))) == nil || !isPackage(String(cString: name)) { addFolder(name, in: folder) }
+            case S_IFREG where wanted(st):
+                // It may have been replaced since.
+                guard let position, let st = complete(), wanted(st) else { return }
+                files.append((folder.order + [position], String(cString: folder.path + [0]) + "/" + String(cString: name), st))
             default: break
             }
         }
 
-        private mutating func addFolder(_ name: UnsafePointer<CChar>) {
-            if folderCount % Self.batch == 0 { folders.append([]) }
-            folders[folders.count - 1] += UnsafeBufferPointer(start: name, count: strlen(name) + 1)
+        private mutating func addFolder(_ name: UnsafePointer<CChar>, in folder: Folder) {
+            if folderCount % Self.batch == 0 { folders.append(Batch(parent: folder)) }
+            folders[folders.count - 1].names += UnsafeBufferPointer(start: name, count: strlen(name) + 1)
+            if let position { folders[folders.count - 1].positions.append(position) }
             folderCount += 1
         }
     }
@@ -187,9 +186,9 @@ extension FS {
     /// Reads one folder, not the folders in it, through a buffer of fixed size. `fts` gets its sizes from
     /// the same call, but keeps a record of every entry in a folder: too much with several readers.
     /// Nil if the file system fails partway, since what it left out is unknown.
-    private static func bulkContents(of folder: RawPath, _ search: Search?, buffer: UnsafeMutableRawBufferPointer) -> Found? {
-        var found = Found()
-        let fd = open(folder + [0], O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    private static func bulkContents(of folder: Folder, _ search: Search?, buffer: UnsafeMutableRawBufferPointer) -> Found? {
+        var found = Found(position: search.map { _ in 0 })
+        let fd = open(folder.path + [0], O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { found.errors.append(errno); return found }
         defer { close(fd) }
         var wanted = attrlist()
@@ -211,9 +210,9 @@ extension FS {
     }
 
     /// The same, one entry at a time.
-    private static func contents(of folder: RawPath, _ search: Search?) -> Found {
-        var found = Found()
-        let fd = open(folder + [0], O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    private static func contents(of folder: Folder, _ search: Search?) -> Found {
+        var found = Found(position: search.map { _ in 0 })
+        let fd = open(folder.path + [0], O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { found.errors.append(errno); return found }
         guard let entries = fdopendir(fd) else { found.errors.append(errno); close(fd); return found }
         defer { closedir(entries) }
@@ -304,7 +303,7 @@ extension FS {
         }
 
         /// The next folder to read, or nil when every folder has been read.
-        func next(_ reader: Int) -> (root: Int, path: RawPath)? {
+        func next(_ reader: Int) -> Folder? {
             condition.lock(); defer { condition.unlock() }
             while !stopped && piles[reader].isEmpty {
                 let largest = piles.indices.max { piles[$0].count < piles[$1].count }!
@@ -321,7 +320,7 @@ extension FS {
             if stopped { return nil }
             reading += 1
             let last = piles[reader].count - 1
-            let folder = (piles[reader][last].root, piles[reader][last].removeLast())
+            let folder = piles[reader][last].removeLast()
             if piles[reader][last].names.isEmpty { piles[reader].removeLast() }
             return folder
         }
@@ -329,11 +328,12 @@ extension FS {
         /// Makes `next` return nil from now on.
         func stop() { condition.withLock { stopped = true; condition.broadcast() } }
 
-        /// Records what a folder from `next` holds, or a root itself if `parent` is empty.
-        /// Returns the size of the root if there is nothing left to read in it.
-        func record(_ found: Found, in parent: RawPath, root: Int, reader: Int) -> Int64? {
+        /// Records what a folder from `next` holds, or a root itself if the folder has no path.
+        /// Returns whether everything in the root has been read.
+        func record(_ found: Found, in folder: Folder, reader: Int) -> Bool {
             condition.lock(); defer { condition.unlock() }
-            if !parent.isEmpty { reading -= 1; open[root] -= 1 }
+            let root = folder.root
+            if !folder.path.isEmpty { reading -= 1; open[root] -= 1 }
             looked += found.items
             matches += found.files
             totals[root] += found.allocated
@@ -346,9 +346,9 @@ extension FS {
                 totals[root] += link.blocks * 512
             }
             open[root] += found.folderCount
-            for names in found.folders { piles[reader].append(Batch(root: root, parent: parent, names: names)) }
+            piles[reader] += found.folders
             if reading == 0 || !found.folders.isEmpty { condition.broadcast() }
-            return open[root] == 0 ? totals[root] : nil
+            return open[root] == 0
         }
     }
 }

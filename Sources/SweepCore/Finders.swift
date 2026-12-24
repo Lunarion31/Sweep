@@ -147,11 +147,11 @@ public enum Storage {
                     stream.yield(rows.filter { $0.size != 0 }.sorted { $0.size > $1.size })
                     last = .now
                 }
-                let sizes = FS.sizes(of: children) { i, size in
-                    rows[i].size = size
+                let sizes = FS.sizes(of: children, finished: { i, sizes in
+                    rows[i].size = sizes[i]
                     // Let each map resize settle before sorting and publishing again.
                     if last.duration(to: .now) >= .milliseconds(400) { publish() }
-                }
+                })
                 for (i, size) in sizes.enumerated() { rows[i].size = size }
                 if !Task.isCancelled { publish() }
             }

@@ -76,7 +76,8 @@ public enum Breakdown {
         var result = roots.filter { root in
             root.path != support.path && root.id != "documents"
         }.map { ($0.id, URL(fileURLWithPath: $0.path)) }
-        for parent in [Paths.home, support] {
+        // Documents usually take longest, so they come last: a group is only done when those before it are.
+        for parent in [support, Paths.home] {
             guard let entries = try? children(parent) else {
                 onPartial(parent == support ? "appData" : "documents")
                 continue
@@ -97,33 +98,34 @@ public enum Breakdown {
 
     static func measure(_ locations: [(id: String, url: URL)], onEntries: @escaping (String, [FolderEntry]) -> Void,
                         onPartial: @escaping (String) -> Void, update: @escaping (String, Int64, String, Bool) -> Void) {
-        var unread = groups.map { g in locations.count { $0.id == g.id } }
         let group = locations.map { location in groups.firstIndex { $0.id == location.id }! }
-        var rows = [FolderEntry?](repeating: nil, count: locations.count)
-        func finish(_ g: Int) {
-            let found = locations.indices.filter { group[$0] == g }.compactMap { rows[$0] }.filter { $0.size > 0 }
-            onEntries(groups[g].id, found.sorted { $0.size > $1.size })
-            update(groups[g].id, found.reduce(0) { $0 + $1.size }, "", true)
+        var read = locations.map { _ in false }
+        // A size is final once every location up to it has been read, since a linked file counts for the first.
+        var settled = 0
+        var unfinished = Set(groups.indices)
+        func finishGroups(_ sizes: [Int64]) {
+            while settled < read.count && read[settled] { settled += 1 }
+            for g in unfinished.sorted() where !group[settled...].contains(g) {
+                unfinished.remove(g)
+                let found = locations.indices.filter { group[$0] == g && sizes[$0] > 0 }.map { entry(locations[$0].url, size: sizes[$0]) }
+                onEntries(groups[g].id, found.sorted { $0.size > $1.size })
+                update(groups[g].id, found.reduce(0) { $0 + $1.size }, "", true)
+            }
         }
-        for g in groups.indices where unread[g] == 0 { finish(g) }
+        finishGroups([])
         var partial: Set<Int> = []
         // One disk bar: a file linked into several places counts in the first one only.
-        let sizes = FS.sizes(of: locations.map(\.url), skipping: FS.remoteMounts(), onError: { i, error in
+        _ = FS.sizes(of: locations.map(\.url), skipping: FS.remoteMounts(), onError: { i, error in
             // Missing optional folders are normal. Access failures leave an incomplete estimate.
             if (error as? CocoaError)?.code != .fileReadNoSuchFile, partial.insert(group[i]).inserted { onPartial(locations[i].id) }
         }, progress: { path, sizes in
             var totals = groups.map { _ in Int64(0) }
             for (i, size) in sizes.enumerated() { totals[group[i]] += size }
-            for g in groups.indices where unread[g] > 0 && totals[g] > 0 { update(groups[g].id, totals[g], path, false) }
-        }, finished: { i, size in
-            rows[i] = entry(locations[i].url, size: size)
-            unread[group[i]] -= 1
-            if unread[group[i]] == 0 { finish(group[i]) }
+            for g in unfinished where totals[g] > 0 { update(groups[g].id, totals[g], path, false) }
+        }, finished: { i, sizes in
+            read[i] = true
+            finishGroups(sizes)
         })
-        // A size changed since if a file in it turned out to be linked into an earlier place too.
-        let changed = Set(locations.indices.filter { rows[$0]?.size != sizes[$0] }.map { group[$0] })
-        for (i, size) in sizes.enumerated() { rows[i]?.size = size }
-        changed.sorted().forEach(finish)
     }
 
     private static func entry(_ url: URL, size: Int64) -> FolderEntry {
@@ -171,8 +173,8 @@ public enum Breakdown {
         var last = ContinuousClock.now - .seconds(1)
         let sizes = FS.sizes(of: urls, skipping: FS.remoteMounts(), onError: { _, error in
             if (error as? CocoaError)?.code != .fileReadNoSuchFile { partial = true }
-        }, finished: { i, size in
-            rows[i] = entry(urls[i], size: size)
+        }, finished: { i, sizes in
+            rows[i] = entry(urls[i], size: sizes[i])
             if let progress, last.duration(to: .now) > .milliseconds(350) {
                 progress(listing())
                 last = .now

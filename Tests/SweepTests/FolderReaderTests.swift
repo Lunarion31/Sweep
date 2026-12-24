@@ -57,7 +57,7 @@ final class FolderReaderTests: XCTestCase {
         try lock("locked")
         let urls = ["many", "few", "locked", "missing", "few/a"].map(root.appendingPathComponent)
         var errors: [Int: CocoaError.Code] = [:], finished: [Int: Int64] = [:]
-        let sizes = FS.sizes(of: urls, onError: { errors[$0] = ($1 as? CocoaError)?.code }, finished: { finished[$0] = $1 })
+        let sizes = FS.sizes(of: urls, onError: { errors[$0] = ($1 as? CocoaError)?.code }, finished: { finished[$0] = $1[$0] })
         XCTAssertEqual(sizes, [walked(urls[0]), walked(urls[1]), 0, 0, walked(urls[4])])
         XCTAssertEqual(errors, [2: .fileReadNoPermission, 3: .fileReadNoSuchFile])
         XCTAssertEqual(finished, Dictionary(uniqueKeysWithValues: sizes.enumerated().map { ($0, $1) }))
@@ -107,6 +107,25 @@ final class FolderReaderTests: XCTestCase {
         }
     }
 
+    func testFindsAFileOnceThroughOverlappingFolders() throws {
+        // In Swift, no path "has the prefix" that a combining accent changes the last character of.
+        let paths = try ["a", "sub/b", "sub/\u{301}accent", "sub/deep/c", "z"].map { try write("top/" + $0, 9000).path }
+        let top = root.appendingPathComponent("top"), sub = top.appendingPathComponent("sub")
+        for roots in [[top, sub], [sub, top], [top, top]] {
+            let found = FS.files(in: roots, FS.Search(minSize: 1, logical: true, skipHidden: true)).map(\.path)
+            XCTAssertEqual(found.sorted(), paths.sorted())
+            XCTAssertEqual(found.first?.utf8.starts(with: (roots[0].path + "/").utf8), true)
+        }
+    }
+
+    func testReadsVeryDeepFolders() throws {
+        let deep = "deep" + String(repeating: "/d", count: 450)
+        try write(deep + "/file", 9000)
+        let top = root.appendingPathComponent("deep")
+        XCTAssertEqual(FS.size(of: top), walked(top))
+        XCTAssertEqual(FS.files(in: [top], FS.Search(minSize: 1, logical: true, skipHidden: true)).map(\.path), [root.path + "/" + deep + "/file"])
+    }
+
     func testDuplicatesGroupsAndTheirOrder() throws {
         for i in 0..<30 { try write("d/s\(i % 4)/copy\(i)", 1_200_000, UInt8(i % 10)) }
         // The same first 64 KB, but not the same file.
@@ -139,7 +158,7 @@ final class FolderReaderTests: XCTestCase {
         var totals: [String: Int64] = [:], entries: [String: [FolderEntry]] = [:], partial: [String] = []
         Breakdown.measure(locations, onEntries: { entries[$0] = $1 }, onPartial: { partial.append($0) }) { id, bytes, path, done in
             XCTAssertEqual(path.isEmpty, done)
-            if done { totals[id] = bytes }
+            if done { XCTAssertNil(totals.updateValue(bytes, forKey: id), "\(id) finished twice") }
         }
         let photos = walked(locations[1].url), docs = [locations[0].url, locations[2].url].map(walked)
         let link = walked(shared)
@@ -150,5 +169,31 @@ final class FolderReaderTests: XCTestCase {
         XCTAssertEqual(entries["photos"]?.map(\.size), [photos])
         XCTAssertEqual(entries["music"], [])
         XCTAssertEqual(partial, ["caches"])
+    }
+
+    /// A single file is read before any folder, so it is first counted where it doesn't belong.
+    func testChartGroupFinishesOnceWithItsFinalSize() throws {
+        for i in 0..<100 { try write("docs/d\(i)/f", 5000) }
+        let shared = try write("docs/z/shared", 70_000), other = root.appendingPathComponent("other")
+        try fm.linkItem(at: shared, to: other)
+        let locations = [(id: "documents", url: root.appendingPathComponent("docs")), (id: "photos", url: other)]
+        var totals: [String: [Int64]] = [:]
+        Breakdown.measure(locations, onEntries: { _, _ in }, onPartial: { _ in }) { id, bytes, _, done in
+            if done { totals[id, default: []].append(bytes) }
+        }
+        XCTAssertEqual(totals["documents"], [walked(locations[0].url)])
+        XCTAssertEqual(totals["photos"], [0])
+    }
+
+    func testCancelledChartReportsNoGroupItHasNotRead() async throws {
+        for i in 0..<100 { try write("docs/d\(i)/f", 5000) }
+        let locations = [(id: "documents", url: root.appendingPathComponent("docs"))]
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            Breakdown.measure(locations, onEntries: { id, _ in XCTAssertNotEqual(id, "documents") }, onPartial: { _ in }) { id, _, _, done in
+                XCTAssertFalse(done && id == "documents")
+            }
+        }
+        await task.value
     }
 }
