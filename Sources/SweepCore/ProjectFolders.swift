@@ -151,10 +151,14 @@ public enum ProjectFolder: String, CaseIterable, Sendable {
 
     static func discover(in home: URL, before cutoff: Date) -> [ProjectFolder: [URL]] {
         // Open the first levels one folder at a time, then walk what lies below them in parallel.
-        var steps: [Step] = [.open(home.path, level: 0)]
-        for _ in 0..<2 { steps = expand(steps, deep: false, before: cutoff) }
+        // Take a limited number at a time, so that not every folder of the second level is in memory at once.
+        var steps = expand([.open(home.path, level: 0)], deep: false, before: cutoff)[...]
         var found: [ProjectFolder: [URL]] = [:]
-        for case .found(let kind, let url) in expand(steps, deep: true, before: cutoff) { found[kind, default: []].append(url) }
+        while !steps.isEmpty {
+            let second = expand(Array(steps.prefix(64)), deep: false, before: cutoff)
+            steps = steps.dropFirst(64)
+            for case .found(let kind, let url) in expand(second, deep: true, before: cutoff) { found[kind, default: []].append(url) }
+        }
         return found
     }
 
