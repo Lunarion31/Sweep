@@ -89,33 +89,41 @@ public enum Breakdown {
         return result
     }
 
-    /// Measures every group in parallel. `update(id, bytesSoFar, currentPath, finished)` streams progress.
+    /// Measures every group at once. `update(id, bytesSoFar, currentPath, finished)` streams progress.
     public static func measure(onEntries: @escaping (String, [FolderEntry]) -> Void = { _, _ in },
                                onPartial: @escaping (String) -> Void = { _ in }, update: @escaping (String, Int64, String, Bool) -> Void) {
-        let locations = scanRoots(onPartial: onPartial)
-        let links = FS.LinkTracker()  // one disk bar: a hard-linked file counts in one group only
-        DispatchQueue.concurrentPerform(iterations: groups.count) { i in
-            let g = groups[i]
-            var total: Int64 = 0
-            var partial = false
-            var entries: [FolderEntry] = []
-            var lastProgress = ContinuousClock.now
-            for location in locations where location.id == g.id {
-                let base = total
-                total += FS.size(of: location.url, links: links, onError: { error in
-                    // Missing optional folders are normal. Access failures leave an incomplete estimate.
-                    if (error as? CocoaError)?.code != .fileReadNoSuchFile { partial = true }
-                }, tick: { p, running in
-                    guard lastProgress.duration(to: .now) >= .milliseconds(100) else { return }
-                    lastProgress = .now
-                    update(g.id, base + running, p, false)
-                })
-                if total > base { entries.append(entry(location.url, size: total - base)) }
-            }
-            onEntries(g.id, entries.sorted { $0.size > $1.size })
-            if partial { onPartial(g.id) }
-            update(g.id, total, "", true)
+        measure(scanRoots(onPartial: onPartial), onEntries: onEntries, onPartial: onPartial, update: update)
+    }
+
+    static func measure(_ locations: [(id: String, url: URL)], onEntries: @escaping (String, [FolderEntry]) -> Void,
+                        onPartial: @escaping (String) -> Void, update: @escaping (String, Int64, String, Bool) -> Void) {
+        var unread = groups.map { g in locations.count { $0.id == g.id } }
+        let group = locations.map { location in groups.firstIndex { $0.id == location.id }! }
+        var rows = [FolderEntry?](repeating: nil, count: locations.count)
+        func finish(_ g: Int) {
+            let found = locations.indices.filter { group[$0] == g }.compactMap { rows[$0] }.filter { $0.size > 0 }
+            onEntries(groups[g].id, found.sorted { $0.size > $1.size })
+            update(groups[g].id, found.reduce(0) { $0 + $1.size }, "", true)
         }
+        for g in groups.indices where unread[g] == 0 { finish(g) }
+        var partial: Set<Int> = []
+        // One disk bar: a file linked into several places counts in the first one only.
+        let sizes = FS.sizes(of: locations.map(\.url), skipping: FS.remoteMounts(), onError: { i, error in
+            // Missing optional folders are normal. Access failures leave an incomplete estimate.
+            if (error as? CocoaError)?.code != .fileReadNoSuchFile, partial.insert(group[i]).inserted { onPartial(locations[i].id) }
+        }, progress: { path, sizes in
+            var totals = groups.map { _ in Int64(0) }
+            for (i, size) in sizes.enumerated() { totals[group[i]] += size }
+            for g in groups.indices where unread[g] > 0 && totals[g] > 0 { update(groups[g].id, totals[g], path, false) }
+        }, finished: { i, size in
+            rows[i] = entry(locations[i].url, size: size)
+            unread[group[i]] -= 1
+            if unread[group[i]] == 0 { finish(group[i]) }
+        })
+        // A size changed since if a file in it turned out to be linked into an earlier place too.
+        let changed = Set(locations.indices.filter { rows[$0]?.size != sizes[$0] }.map { group[$0] })
+        for (i, size) in sizes.enumerated() { rows[i]?.size = size }
+        changed.sorted().forEach(finish)
     }
 
     private static func entry(_ url: URL, size: Int64) -> FolderEntry {
@@ -156,21 +164,22 @@ public enum Breakdown {
         } else {
             urls = scanRoots(onPartial: { if $0 == id { partial = true } }).filter { $0.id == id }.map(\.url)
         }
-        var rows: [FolderEntry] = []
-        let links = FS.LinkTracker()
-        var last = Date.distantPast
-        for url in urls {
-            try Task.checkCancellation()
-            let size = FS.size(of: url, links: links, onError: { error in
-                if (error as? CocoaError)?.code != .fileReadNoSuchFile { partial = true }
-            }, cancelled: { Task.isCancelled })
-            if size > 0 { rows.append(entry(url, size: size)) }
-            if let progress, Date().timeIntervalSince(last) > 0.35 {
-                progress(Listing(entries: rows.sorted { $0.size > $1.size }, partial: partial))
-                last = Date()
-            }
+        var rows = [FolderEntry?](repeating: nil, count: urls.count)
+        func listing() -> Listing {
+            Listing(entries: rows.compactMap { $0 }.filter { $0.size > 0 }.sorted { $0.size > $1.size }, partial: partial)
         }
+        var last = ContinuousClock.now - .seconds(1)
+        let sizes = FS.sizes(of: urls, skipping: FS.remoteMounts(), onError: { _, error in
+            if (error as? CocoaError)?.code != .fileReadNoSuchFile { partial = true }
+        }, finished: { i, size in
+            rows[i] = entry(urls[i], size: size)
+            if let progress, last.duration(to: .now) > .milliseconds(350) {
+                progress(listing())
+                last = .now
+            }
+        })
+        for (i, size) in sizes.enumerated() { rows[i]?.size = size }
         try Task.checkCancellation()
-        return Listing(entries: rows.sorted { $0.size > $1.size }, partial: partial)
+        return listing()
     }
 }

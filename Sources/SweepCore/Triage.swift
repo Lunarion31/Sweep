@@ -52,28 +52,22 @@ public enum Triage {
 
     /// Folders whose top-level items are reviewed one by one.
     public static let pileFolders = ["Downloads", "Desktop"]
-    /// Folders searched for large files.
-    public static let deepFolders = ["Documents", "Movies", "Music", "Pictures"]
-
-    /// Top-level items of a folder, each measured as a whole.
-    public static func items(in folder: URL, links: FS.LinkTracker = FS.LinkTracker(),
-                             cancelled: () -> Bool = { false }) -> [TriageItem] {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey, .contentAccessDateKey, .isPackageKey]
-        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
-                                                                 options: [.skipsHiddenFiles])) ?? []
-        return urls.compactMap { url in
-            guard !cancelled() else { return nil }
-            return item(url, links: links)
-        }
+    /// What is at the top level of a folder.
+    public static func contents(of folder: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
     }
 
-    public static func item(_ url: URL, links: FS.LinkTracker = FS.LinkTracker()) -> TriageItem? {
-        let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey, .contentAccessDateKey, .isPackageKey])
-        let size = FS.size(of: url, links: links)
-        guard size > 0 else { return nil }
-        let folder = v?.isDirectory == true && v?.isPackage != true
-        return TriageItem(path: url.path, size: size, isFolder: folder,
-                          modified: v?.contentModificationDate, opened: v?.contentAccessDate)
+    private static let keys: Set<URLResourceKey> = [.isDirectoryKey, .contentModificationDateKey, .contentAccessDateKey, .isPackageKey]
+
+    /// Files and folders, each measured as a whole. Leaves out empty ones.
+    public static func items(_ urls: [URL]) -> [TriageItem] {
+        // Measuring a folder opens it, so note first when it was last opened.
+        let values = urls.map { try? $0.resourceValues(forKeys: keys) }
+        let sizes = FS.sizes(of: urls)
+        return urls.indices.filter { sizes[$0] > 0 }.map { i in
+            TriageItem(path: urls[i].path, size: sizes[i], isFolder: values[i]?.isDirectory == true && values[i]?.isPackage != true,
+                       modified: values[i]?.contentModificationDate, opened: values[i]?.contentAccessDate)
+        }
     }
 
     // MARK: Rules

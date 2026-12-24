@@ -68,6 +68,10 @@ public enum AppLeftovers {
         return apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    public static func lastUsed(_ app: InstalledApp) -> Date? {
+        MDItemCreate(nil, app.path as CFString).flatMap { MDItemCopyAttribute($0, kMDItemLastUsedDate) as? Date }
+    }
+
     /// Whether a Library entry's name points at an app with this bundle ID or name.
     static func matches(_ entry: String, id: String, name: String) -> Bool {
         let e = entry.lowercased(), id = id.lowercased()
@@ -88,7 +92,6 @@ public enum AppLeftovers {
     public static func leftovers(for app: InstalledApp, library: URL = Paths.h("Library")) -> [Leftover] {
         var out: [Leftover] = []
         var seen = Set<String>()
-        let links = FS.LinkTracker()
         for place in places {
             let dir = library.appendingPathComponent(place.folder)
             for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] {
@@ -97,11 +100,18 @@ public enum AppLeftovers {
                     : matches(name, id: app.bundleID, name: app.name)
                 let path = dir.appendingPathComponent(name).path
                 guard byName, seen.insert(path).inserted else { continue }
-                out.append(Leftover(path: path, kind: place.kind, size: FS.size(of: URL(fileURLWithPath: path), links: links),
-                                    owner: app.name))
+                out.append(Leftover(path: path, kind: place.kind, size: 0, owner: app.name))
             }
         }
-        return out.sorted { $0.size > $1.size }
+        return measured(out)
+    }
+
+    private static func measured(_ found: [Leftover]) -> [Leftover] {
+        zip(found, FS.sizes(of: found.map { URL(fileURLWithPath: $0.path) })).map { item, size in
+            var item = item
+            item.size = size
+            return item
+        }.sorted { $0.size > $1.size }
     }
 
     /// Reverse-DNS names (com.vendor.product) that look like a bundle ID.
@@ -121,7 +131,6 @@ public enum AppLeftovers {
                        "Saved Application State", "Preferences"]
         var out: [Leftover] = []
         var verdicts: [String: Bool] = [:]
-        let links = FS.LinkTracker()
         for folder in checked {
             let dir = library.appendingPathComponent(folder)
             let kind = places.first { $0.folder == folder }?.kind ?? "App data"
@@ -137,12 +146,10 @@ public enum AppLeftovers {
                 verdicts[stem] = installed
                 if installed { continue }
                 let path = dir.appendingPathComponent(name).path
-                let size = FS.size(of: URL(fileURLWithPath: path), links: links)
-                guard size >= minSize else { continue }
-                out.append(Leftover(path: path, kind: kind, size: size, owner: vendorGuess(stem)))
+                out.append(Leftover(path: path, kind: kind, size: 0, owner: vendorGuess(stem)))
             }
         }
-        return out.sorted { $0.size > $1.size }
+        return measured(out).filter { $0.size >= minSize }
     }
 
     /// "com.spotify.client" → "spotify client", a readable hint for removed apps.

@@ -58,7 +58,7 @@ public enum SevenZip {
         }
         try Task.checkCancellation()
         update(.measuring, 0)
-        let original = FS.size(of: source, cancelled: { Task.isCancelled })
+        let original = FS.size(of: source)
         try Task.checkCancellation()
         let temp = directory.appendingPathComponent(".sweep-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])

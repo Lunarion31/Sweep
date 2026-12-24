@@ -249,8 +249,8 @@ struct StorageBreakdown: View {
                 Text("of \(FS.format(state.disk.total)) \(state.measuring ? "measured" : "used")").font(uiFont(13)).foregroundStyle(Theme.text2)
                 Spacer()
                 Button(state.measuring ? "Measuring" : "Rescan", systemImage: "arrow.clockwise") {
-                    state.measureBreakdown()
                     state.scan()
+                    state.measureBreakdown()
                 }
                 .disabled(state.measuring || state.scanning || state.busy)
             }
@@ -406,8 +406,8 @@ struct CleanUpView: View {
             }
         }
         .onAppear {
-            if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
             if state.lastScan == nil && !state.scanning { state.scan() }
+            if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
         }
         .onDisappear { state.hovered = nil }
     }
@@ -891,8 +891,8 @@ struct MenuPanel: View {
         .onAppear {
             state.refreshStats()
             state.liveStats(true)
-            if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
             if state.lastScan == nil && !state.scanning { state.scan() }
+            if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
         }
         .onDisappear { showMemory = false }
     }

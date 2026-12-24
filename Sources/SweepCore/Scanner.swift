@@ -168,11 +168,10 @@ public enum Scanner {
         let targets = order.flatMap { i in collected[i].urls.filter(Protection.allowed).map { (rule: i, url: $0) } }
         var unread = rules.indices.map { i in targets.count { $0.rule == i } }
         for (rule, count) in zip(rules, unread) where count == 0 { progress?(rule.name) }
-        let lock = NSLock()
-        let sizes = FS.sizes(of: targets.map(\.url)) { i in
+        let sizes = FS.sizes(of: targets.map(\.url)) { i, _ in
             let rule = targets[i].rule
-            let done = lock.withLock { unread[rule] -= 1; return unread[rule] == 0 }
-            if done { progress?(rules[rule].name) }
+            unread[rule] -= 1
+            if unread[rule] == 0 { progress?(rules[rule].name) }
         }
         var items = [[CleanItem]](repeating: [], count: rules.count)
         // Check again: something may have been added to Never Touch while the sizes were read.

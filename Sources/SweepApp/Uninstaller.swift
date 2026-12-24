@@ -44,17 +44,21 @@ final class Uninstaller {
                 self.loading = false; self.loaded = true
                 if let path { self.open(path) }
             }
-            let links = FS.LinkTracker()
-            for app in apps where !Task.isCancelled {
-                let size = FS.size(of: URL(fileURLWithPath: app.path), links: links)
-                let used = MDItemCreate(nil, app.path as CFString).flatMap {
-                    MDItemCopyAttribute($0, kMDItemLastUsedDate) as? Date
-                }
-                await MainActor.run {
+            @Sendable func update(_ app: InstalledApp, _ change: @escaping (inout Row) -> Void) {
+                DispatchQueue.main.async {
                     guard let self, let i = self.rows.firstIndex(where: { $0.id == app.path }) else { return }
-                    self.rows[i].size = size; self.rows[i].lastUsed = used
+                    change(&self.rows[i])
                 }
             }
+            DispatchQueue.concurrentPerform(iterations: apps.count) { i in
+                let used = AppLeftovers.lastUsed(apps[i])
+                update(apps[i]) { $0.lastUsed = used }
+            }
+            let sizes = FS.sizes(of: apps.map { URL(fileURLWithPath: $0.path) }, finished: { i, size in
+                update(apps[i]) { $0.size = size }
+            })
+            guard !Task.isCancelled else { return }
+            for (app, size) in zip(apps, sizes) { update(app) { $0.size = size } }
         }
     }
 
