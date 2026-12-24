@@ -12,7 +12,7 @@ OLD and NEW are `sweep` binaries; pass the same one twice to see the noise. Runs
 Other programs write to a real home folder during the runs, so there a difference counts only
 when every round shows it.
 """
-import argparse, ctypes, json, mmap, os, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, collections, ctypes, json, mmap, os, shutil, statistics, subprocess, sys, tempfile, time
 from multiprocessing import Pool
 
 OLD_DATE = time.time() - 90 * 86400
@@ -186,11 +186,14 @@ def differences(a, b):
         x, y = a.get(id), b.get(id)
         if x == y:
             continue
-        if x is None or y is None or x[:2] != y[:2]:
-            out.append(f"{id}: {x and x[:2]} against {y and y[:2]}")
-            continue
-        old, new = dict(x[3]), dict(y[3])
-        out += [f"{id}: {p}: {old.get(p)} against {new.get(p)}" for p in sorted(old.keys() | new.keys()) if old.get(p) != new.get(p)]
+        old, new = collections.defaultdict(list), collections.defaultdict(list)
+        for items, category in ((old, x), (new, y)):
+            for path, size in category[3] if category else []:
+                items[path].append(size)
+        changed = [f"{id}: {p}: {old[p]} against {new[p]}" for p in sorted(old.keys() | new.keys()) if old[p] != new[p]]
+        out += changed or [f"{id}: category: {x and x[:3]} against {y and y[:3]}"]
+        if x and y and x[:2] != y[:2]:
+            out.append(f"{id}: safety and access: {x[:2]} against {y[:2]}")
     return out
 
 
