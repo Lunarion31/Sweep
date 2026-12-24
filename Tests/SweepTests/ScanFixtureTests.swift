@@ -162,13 +162,29 @@ final class ScanFixtureTests: XCTestCase {
         try files(in: "code/.hidden/node_modules/pkg", 5)
         try write("Music/tool/package.json")
         try files(in: "Music/tool/node_modules/pkg", 5)
+        // Nothing inside an app counts, and neither does a linked folder, however deep they are.
+        let skipped = ["Tool.app/Contents/web", "code/Tool.app/web", "code/one/two/three/Tool.app/web", "linked/web"]
+        for name in skipped {
+            try write("\(name)/package.json")
+            try files(in: "\(name)/node_modules/pkg", 5)
+            try age("\(name)/node_modules", days: 40)
+        }
+        try fm.moveItem(at: home.appendingPathComponent("linked"), to: home.appendingPathComponent("Movies"))
+        for name in ["linked", "code/linked", "code/one/two/linked"] {
+            try fm.createSymbolicLink(atPath: home.path + "/" + name, withDestinationPath: home.path + "/Movies")
+        }
+        try write("shallow/package.json")
+        try files(in: "shallow/node_modules/pkg", 9)
+        try age("shallow/node_modules", days: 40)
         for rel in ["web/old/node_modules", "web/deep/er/old/node_modules", "no-manifest/node_modules", "rust/target",
                     "py/.venv", "a/b/c/d/e/f/g/node_modules", ".hidden/node_modules"] { try age("code/" + rel, days: 40) }
         try age("code/web/fresh/node_modules", days: 20)
         try age("Music/tool/node_modules", days: 40)
 
+        try fm.createDirectory(at: home.appendingPathComponent("code/locked"), withIntermediateDirectories: true)
+
         // Sizes of locked folders can't be read once they're locked, so the walk above sees what Sweep sees.
-        for rel in ["Library/Logs/zz.locked/closed", "Library/Developer/Xcode/Archives"] { chmod(home.path + "/" + rel, 0) }
+        for rel in ["Library/Logs/zz.locked/closed", "Library/Developer/Xcode/Archives", "code/locked"] { chmod(home.path + "/" + rel, 0) }
 
         var report = try scan()
         func check(_ id: String, _ safety: String, _ rels: Set<String>, noAccess: Bool = false, line: UInt = #line) throws {
@@ -181,7 +197,7 @@ final class ScanFixtureTests: XCTestCase {
         try check("editor-caches", "safe", windsurf ? [] : ["Library/Application Support/Windsurf/GPUCache"])
         try check("xcode-archives", "review", [], noAccess: true)
         try check("old-installers", "review", ["Downloads/Old.dmg"])
-        try check("node-modules", "review", ["code/web/old/node_modules", "code/web/deep/er/old/node_modules"])
+        try check("node-modules", "review", ["code/web/old/node_modules", "code/web/deep/er/old/node_modules", "shallow/node_modules"])
         try check("cargo-target", "review", ["code/rust/target"])
         try check("python-envs", "review", ["code/py/.venv"])
         try check("ai-models", "review", [".ollama/models"])

@@ -150,33 +150,69 @@ public enum ProjectFolder: String, CaseIterable, Sendable {
     }
 
     static func discover(in home: URL, before cutoff: Date) -> [ProjectFolder: [URL]] {
-        let skipTop: Set<String> = ["Library", "Applications", "Pictures", "Movies", "Music"]
-        let skipAlways: Set<String> = [".git", ".hg", ".svn", ".Trash"]
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
-        guard let entries = FileManager.default.enumerator(at: home, includingPropertiesForKeys: Array(keys),
-            options: [.skipsPackageDescendants], errorHandler: { _, _ in true }) else { return [:] }
+        // Open the first levels one folder at a time, then walk what lies below them in parallel.
+        var steps: [Step] = [.open(home, level: 0)]
+        for _ in 0..<2 { steps = expand(steps, deep: false, before: cutoff) }
         var found: [ProjectFolder: [URL]] = [:]
-        for case let url as URL in entries {
-            let name = url.lastPathComponent
-            let hidden = name.hasPrefix(".")
-            // Top-level hidden folders are tool caches, not projects.
-            if entries.level == 1 && (hidden || skipTop.contains(name)) || skipAlways.contains(name) {
-                entries.skipDescendants()
-                continue
-            }
-            if entries.level >= 7 { entries.skipDescendants() }
-            guard names.contains(name) else {
-                if hidden { entries.skipDescendants() }
-                continue
-            }
-            if generatedAncestors.contains(name) { entries.skipDescendants() }
-            guard let kind = identify(url) else { continue }
-            entries.skipDescendants()
-            guard let modified = try? url.resourceValues(forKeys: keys).contentModificationDate,
-                  modified < cutoff else { continue }
-            found[kind, default: []].append(url)
-        }
+        for case .found(let kind, let url) in expand(steps, deep: true, before: cutoff) { found[kind, default: []].append(url) }
         return found
+    }
+
+    /// Part of a walk through the home folder, kept in the order a single walk visits it.
+    private enum Step {
+        case found(ProjectFolder, URL)
+        /// A folder still to be walked. Things in the home folder are at level 1.
+        case open(URL, level: Int)
+    }
+
+    private static func expand(_ steps: [Step], deep: Bool, before cutoff: Date) -> [Step] {
+        var results = [[Step]](repeating: [], count: steps.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: steps.count) { i in
+            let result = autoreleasepool {
+                if case .open(let folder, let level) = steps[i] { return walk(folder, level: level, deep: deep, before: cutoff) }
+                return [steps[i]]
+            }
+            lock.withLock { results[i] = result }
+        }
+        return results.flatMap { $0 }
+    }
+
+    /// Finds old generated folders in `folder`. Unless `deep`, folders to look inside are returned instead of entered.
+    private static func walk(_ folder: URL, level: Int, deep: Bool, before cutoff: Date) -> [Step] {
+        guard let entries = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys),
+            options: deep ? [.skipsPackageDescendants] : [.skipsSubdirectoryDescendants], errorHandler: { _, _ in true }) else { return [] }
+        var steps: [Step] = []
+        var skipNext = false
+        for case let url as URL in entries {
+            let level = level + entries.level
+            let (found, enter) = look(at: url, level: level, before: cutoff)
+            if let found { steps.append(.found(found, url)) }
+            if !enter { entries.skipDescendants() }
+            if deep { continue }
+            // After `skipDescendants` on a file, a deep walk skips the next folder beside it. Do the same here.
+            guard let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]),
+                  v.isDirectory == true, v.isSymbolicLink != true else { skipNext = skipNext || !enter; continue }
+            if enter && !skipNext && v.isPackage != true { steps.append(.open(url, level: level)) }
+            skipNext = false
+        }
+        return steps
+    }
+
+    private static let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+    private static let skipTop: Set<String> = ["Library", "Applications", "Pictures", "Movies", "Music"]
+    private static let skipAlways: Set<String> = [".git", ".hg", ".svn", ".Trash"]
+
+    /// Whether `url` is an old generated folder, and whether to look for more inside it.
+    private static func look(at url: URL, level: Int, before cutoff: Date) -> (found: ProjectFolder?, enter: Bool) {
+        let name = url.lastPathComponent
+        let hidden = name.hasPrefix(".")
+        // Top-level hidden folders are tool caches, not projects.
+        if level == 1 && (hidden || skipTop.contains(name)) || skipAlways.contains(name) { return (nil, false) }
+        guard names.contains(name) else { return (nil, !hidden && level < 7) }
+        guard let kind = identify(url) else { return (nil, !generatedAncestors.contains(name) && level < 7) }
+        guard let modified = try? url.resourceValues(forKeys: keys).contentModificationDate, modified < cutoff else { return (nil, false) }
+        return (kind, false)
     }
 }
 
