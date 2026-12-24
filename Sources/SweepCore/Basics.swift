@@ -37,17 +37,14 @@ public enum FS {
     /// Remembers hard-linked files already counted. Share one across measurements whose totals
     /// are added together, so a file linked into two folders isn't counted twice.
     public final class LinkTracker: @unchecked Sendable {
-        struct ID: Hashable {
-            let dev: Int32, ino: UInt64
-            init(_ st: stat) { dev = st.st_dev; ino = st.st_ino }
-        }
+        private struct ID: Hashable { let dev: Int32; let ino: UInt64 }
         private var seen: Set<ID> = []
         private let lock = NSLock()
         public init() {}
         /// True the first time this inode is seen.
         func claim(_ st: stat) -> Bool {
             lock.lock(); defer { lock.unlock() }
-            return seen.insert(ID(st)).inserted
+            return seen.insert(ID(dev: st.st_dev, ino: st.st_ino)).inserted
         }
     }
 
