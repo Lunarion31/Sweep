@@ -22,6 +22,7 @@ libc = ctypes.CDLL(None, use_errno=True)
 libc.mmap.restype = ctypes.c_void_p
 libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_longlong]
 libc.msync.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
+libc.host_statistics.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
 libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 
 
@@ -136,14 +137,28 @@ def run(*cmd):
     subprocess.run(cmd, check=True, capture_output=True)
 
 
-def wait_for_idle(limit=80, tries=8):
-    """Returns the idle CPU share once it reaches `limit` percent, or after `tries` seconds."""
-    for _ in range(tries):
-        out = subprocess.run(["iostat", "-n", "0", "-c", "2", "-w", "1"], capture_output=True, text=True).stdout
-        idle = int(out.splitlines()[-1].split()[2])
-        if idle >= limit:
-            break
-    return idle
+def cpu_seconds():
+    """CPU time used by every program since startup."""
+    ticks = (ctypes.c_uint * 4)()  # user, system, idle, nice
+    if libc.host_statistics(libc.mach_host_self(), 3, ticks, ctypes.byref(ctypes.c_uint(4))) != 0:
+        raise OSError("could not read the CPU load")
+    return (ticks[0] + ticks[1] + ticks[3]) / 100
+
+
+def undisturbed(measure, limit=4.0, seconds=1500):
+    """Runs `measure` again until other programs used fewer than `limit` cores before and during it."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        before = cpu_seconds()
+        time.sleep(0.5)
+        if (cpu_seconds() - before) / 0.5 < limit:
+            before = cpu_seconds()
+            result = measure()
+            others = (cpu_seconds() - before - result[1]) / result[0]
+            if others < limit:
+                return (*result, others)
+        time.sleep(1)
+    sys.exit(f"Other programs kept the CPU busy for {seconds} s. Try again later.")
 
 
 def scan(binary, home):
@@ -157,7 +172,7 @@ def scan(binary, home):
             sys.exit(f"{binary} failed with status {status}")
         out.seek(0)
         report = json.load(out)
-    return seconds, usage, report
+    return seconds, usage.ru_utime + usage.ru_stime, usage.ru_maxrss / 1e6, report
 
 
 def signature(report):
@@ -182,24 +197,21 @@ def differences(a, b):
 def bench(name, binaries, home, runs, before=lambda: None, shared=False):
     samples = {side: [] for side in binaries}
     disagreements = []
-    idle = []
     for i in range(runs):
         reports = {}
         for side in list(binaries)[::1 if i % 2 == 0 else -1]:
-            before()
-            idle.append(wait_for_idle())
-            seconds, usage, report = scan(binaries[side], home)
-            samples[side].append((seconds, usage.ru_utime + usage.ru_stime, usage.ru_maxrss / 1e6))
+            seconds, cpu, peak, report, others = undisturbed(lambda: before() or scan(binaries[side], home))
+            samples[side].append((seconds, cpu, peak, others))
             reports[side] = signature(report)
         disagreements.append(differences(reports["old"], reports["new"]))
     items = sum(len(c[3]) for c in reports["new"].values())
     total = sum(c[2] for c in reports["new"].values())
-    print(f"\n{name}: {runs} runs each, {items} items, {total:,} bytes, idle CPU before runs {min(idle)}-{max(idle)}%")
+    print(f"\n{name}: {runs} runs each, {items} items, {total:,} bytes")
     medians = {}
     for side, rows in samples.items():
-        wall, cpu, rss = zip(*rows)
+        wall, cpu, rss, others = zip(*rows)
         medians[side] = statistics.median(wall)
-        print(f"  {side}  median {medians[side]:.3f} s  range {min(wall):.3f}-{max(wall):.3f}  cpu {statistics.median(cpu):.2f} s  peak {statistics.median(rss):.1f} MB")
+        print(f"  {side}  median {medians[side]:.3f} s  range {min(wall):.3f}-{max(wall):.3f}  cpu {statistics.median(cpu):.2f} s  peak {statistics.median(rss):.1f} MB  other programs {max(others):.1f} cores at most")
     print(f"  time {100 * (medians['new'] / medians['old'] - 1):+.1f}%  results differ in {sum(map(bool, disagreements))} of {runs} rounds")
     if shared:
         always = set.intersection(*({line.rsplit(": ", 1)[0] for line in found} for found in disagreements))
