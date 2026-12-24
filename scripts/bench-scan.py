@@ -172,6 +172,9 @@ def scan(binary, home):
             sys.exit(f"{binary} failed with status {status}")
         out.seek(0)
         report = json.load(out)
+    for c in report:
+        if c["bytes"] != sum(i["bytes"] for i in c["items"]):
+            sys.exit(f"{binary} reports {c['bytes']} bytes for {c['id']}, which is not what its items add up to")
     return seconds, usage.ru_utime + usage.ru_stime, usage.ru_maxrss / 1e6, report
 
 
