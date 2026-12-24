@@ -161,22 +161,23 @@ public enum Scanner {
     public static func scan(progress: ((String) -> Void)? = nil) -> [CleanCategory] {
         let ctx = ScanContext.current()
         let rules = Rules.all
-        var results = [CleanCategory?](repeating: nil, count: rules.count)
+        let collected = rules.map { $0.collect(ctx) }
+        let targets = collected.enumerated().flatMap { i, c in c.urls.filter(Protection.allowed).map { (rule: i, url: $0) } }
+        var unread = rules.indices.map { i in targets.count { $0.rule == i } }
+        for (rule, count) in zip(rules, unread) where count == 0 { progress?(rule.name) }
         let lock = NSLock()
-        let links = FS.LinkTracker()  // the total adds every category together
-        DispatchQueue.concurrentPerform(iterations: rules.count) { i in
-            let rule = rules[i]
-            let c = rule.collect(ctx)
-            var items: [CleanItem] = []
-            for url in c.urls where Protection.allowed(url) {
-                let s = FS.size(of: url, links: links)
-                if s > 0 { items.append(CleanItem(path: url.standardizedFileURL.path, size: s)) }
-            }
-            items.sort { $0.size > $1.size }
-            let cat = CleanCategory(id: rule.id, name: rule.name, why: rule.why, safety: rule.safety, items: items, noAccess: c.denied)
-            lock.lock(); results[i] = cat; lock.unlock()
-            progress?(rule.name)
+        let sizes = FS.sizes(of: targets.map(\.url)) { i in
+            let rule = targets[i].rule
+            let done = lock.withLock { unread[rule] -= 1; return unread[rule] == 0 }
+            if done { progress?(rules[rule].name) }
         }
-        return results.compactMap { $0 }
+        var items = [[CleanItem]](repeating: [], count: rules.count)
+        for (target, size) in zip(targets, sizes) where size > 0 {
+            items[target.rule].append(CleanItem(path: target.url.standardizedFileURL.path, size: size))
+        }
+        return rules.enumerated().map { i, rule in
+            CleanCategory(id: rule.id, name: rule.name, why: rule.why, safety: rule.safety,
+                          items: items[i].sorted { $0.size > $1.size }, noAccess: collected[i].denied)
+        }
     }
 }
