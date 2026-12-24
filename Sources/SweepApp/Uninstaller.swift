@@ -55,7 +55,8 @@ final class Uninstaller {
                 update(apps[i]) { $0.lastUsed = used }
             }
             let sizes = FS.sizes(of: apps.map { URL(fileURLWithPath: $0.path) }, finished: { i, sizes in
-                update(apps[i]) { $0.size = sizes[i] }
+                let size = sizes[i]
+                update(apps[i]) { $0.size = size }
             })
             guard !Task.isCancelled else { return }
             for (app, size) in zip(apps, sizes) { update(app) { $0.size = size } }

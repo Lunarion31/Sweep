@@ -76,8 +76,7 @@ public enum Breakdown {
         var result = roots.filter { root in
             root.path != support.path && root.id != "documents"
         }.map { ($0.id, URL(fileURLWithPath: $0.path)) }
-        // Documents usually take longest, so they come last: a group is only done when those before it are.
-        for parent in [support, Paths.home] {
+        for parent in [Paths.home, support] {
             guard let entries = try? children(parent) else {
                 onPartial(parent == support ? "appData" : "documents")
                 continue
