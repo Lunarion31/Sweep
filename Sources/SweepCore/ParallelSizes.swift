@@ -22,10 +22,9 @@ extension FS {
         DispatchQueue.concurrentPerform(iterations: readers) { reader in
             let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 16, alignment: 16)
             defer { buffer.deallocate() }
-            while let folder = queue.next(reader) {
-                let path = folder.path
+            while let (root, path) = queue.next(reader) {
                 let found = bulkContents(of: path, buffer: buffer) ?? contents(of: path)
-                if queue.finish(folder, path: path, found: found, reader: reader) { finished?(folder.root) }
+                if queue.finish(path, root: root, found: found, reader: reader) { finished?(root) }
             }
         }
         return queue.totals
@@ -34,12 +33,21 @@ extension FS {
     /// A path as the file system spells it, without a terminating zero. Names needn't be valid UTF-8.
     private typealias RawPath = [CChar]
 
-    /// A folder to read. Those beside each other share the path of their parent, as there can be very many.
-    private struct Folder {
+    /// Folders beside each other that wait to be read. There can be very many, so they share the path of their
+    /// parent, and their names share one array.
+    private struct Batch {
         let root: Int
         let parent: RawPath
-        let name: RawPath
-        var path: RawPath { parent.isEmpty ? name : parent + [CChar(UInt8(ascii: "/"))] + name }
+        /// Each name ends in a zero.
+        var names: RawPath
+
+        /// Takes out the last folder and returns its path.
+        mutating func removeLast() -> RawPath {
+            names.removeLast()
+            let start = names.lastIndex(of: 0).map { $0 + 1 } ?? 0
+            defer { names.removeSubrange(start...) }
+            return parent.isEmpty ? Array(names[start...]) : parent + [CChar(UInt8(ascii: "/"))] + names[start...]
+        }
     }
 
     /// What one folder holds.
@@ -47,17 +55,25 @@ extension FS {
         var allocated: Int64 = 0
         /// Files with more than one hard link, which may already count for another root.
         var links: [(dev: dev_t, ino: UInt64, blocks: Int64)] = []
-        /// Names of the folders in it.
+        /// Names of the folders in it, up to `batch` in each array, each ending in a zero.
         var folders: [RawPath] = []
+        var folderCount = 0
+        private static let batch = 32
 
         mutating func count(_ st: stat, name: UnsafePointer<CChar>) {
             let blocks = Int64(st.st_blocks) * 512
             switch st.st_mode & S_IFMT {
             case S_IFLNK: break
-            case S_IFDIR: allocated += blocks; folders.append(Array(UnsafeBufferPointer(start: name, count: strlen(name))))
+            case S_IFDIR: allocated += blocks; addFolder(name)
             case _ where st.st_nlink > 1: links.append((st.st_dev, st.st_ino, st.st_blocks))
             default: allocated += blocks
             }
+        }
+
+        private mutating func addFolder(_ name: UnsafePointer<CChar>) {
+            if folderCount % Self.batch == 0 { folders.append([]) }
+            folders[folders.count - 1] += UnsafeBufferPointer(start: name, count: strlen(name) + 1)
+            folderCount += 1
         }
     }
 
@@ -147,7 +163,7 @@ extension FS {
     /// largest pile, which is the part farthest from where its owner is.
     private final class FolderQueue: @unchecked Sendable {
         private let condition = NSCondition()
-        private var piles: [[Folder]]
+        private var piles: [[Batch]]
         private var reading = 0
         /// Folders of each root that are waiting or being read.
         private var open: [Int]
@@ -171,7 +187,7 @@ extension FS {
         }
 
         /// The next folder to read, or nil when every folder has been read.
-        func next(_ reader: Int) -> Folder? {
+        func next(_ reader: Int) -> (root: Int, path: RawPath)? {
             condition.lock(); defer { condition.unlock() }
             while piles[reader].isEmpty {
                 let largest = piles.indices.max { piles[$0].count < piles[$1].count }!
@@ -186,15 +202,18 @@ extension FS {
                 }
             }
             reading += 1
-            return piles[reader].removeLast()
+            let last = piles[reader].count - 1
+            let folder = (piles[reader][last].root, piles[reader][last].removeLast())
+            if piles[reader][last].names.isEmpty { piles[reader].removeLast() }
+            return folder
         }
 
         /// Records what a folder from `next` holds. True if it was the last one of its root.
-        func finish(_ folder: Folder, path: RawPath, found: Found, reader: Int) -> Bool {
+        func finish(_ path: RawPath, root: Int, found: Found, reader: Int) -> Bool {
             condition.lock(); defer { condition.unlock() }
             reading -= 1
-            open[folder.root] -= 1
-            return add(found, in: path, folder.root, reader)
+            open[root] -= 1
+            return add(found, in: path, root, reader)
         }
 
         /// Records a root itself. True if there is nothing to read in it.
@@ -213,8 +232,8 @@ extension FS {
                 owners[link.dev, default: [:]][link.ino] = Owner(root: root, blocks: link.blocks)
                 totals[root] += link.blocks * 512
             }
-            open[root] += found.folders.count
-            for name in found.folders { piles[reader].append(Folder(root: root, parent: parent, name: name)) }
+            open[root] += found.folderCount
+            for names in found.folders { piles[reader].append(Batch(root: root, parent: parent, names: names)) }
             if reading == 0 || !found.folders.isEmpty { condition.broadcast() }
             return open[root] == 0
         }
