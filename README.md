@@ -42,7 +42,7 @@ Sweep for Windows and Linux is a native Rust app with Clean Up, Smart Cleanup, U
 - **Debian, Ubuntu and similar:** download **Sweep-x.y.z-linux-x64.deb** and open it, or run `sudo apt install ./Sweep-x.y.z-linux-x64.deb`.
 - **Other distributions:** download **Sweep-x.y.z-linux-x64.tar.gz**, unpack it and run `Sweep/sweep`.
 
-Uninstall Apps runs each program's own uninstaller first (on Linux through Flatpak, Snap or your package manager, which asks for your password), then offers to move what it left in AppData or `~/.config`, `~/.cache` and `~/.local/share` to the Trash. The OpenRouter key for Ask an AI and Ask Sweep is kept in Windows Credential Manager or your desktop's keyring. These versions don't update themselves yet; download new releases from GitHub.
+Uninstall Apps runs each program's own uninstaller first (on Linux through Flatpak, Snap or your package manager, which asks for your password), then offers to move what it left in AppData or `~/.config`, `~/.cache` and `~/.local/share` to the Trash. Ask an AI and Ask Sweep use OpenRouter by default; Settings can switch them to [AI/ML API](https://aimlapi.com) instead, with its own key. Keys are kept in Windows Credential Manager or your desktop's keyring. These versions don't update themselves yet; download new releases from GitHub.
 
 To build them: `cd desktop && cargo build --release`. On Linux, install GTK 3, X11/Wayland and D-Bus development packages first (see `.github/workflows/desktop.yml`).
 
