@@ -16,9 +16,9 @@ See what's using your disk, clear what's safe, and never lose something you mean
 
 ## Highlights
 
-- **Nothing is deleted outright.** Everything goes to the Trash, and you can put it back from Recently Removed.
+- **Nothing is deleted outright.** Everything goes to the Trash, and you can put it back from Recently Removed. Time Machine snapshots are the one exception, since macOS can only remove them for good
 - **Hold to confirm.** Removal needs a deliberate press and hold, not a stray click.<br><img src="Previews/Hold.gif" width="382" alt="Hold to move to Trash">
-- **Works only inside your home folder.** Key folders like Documents, Desktop and Library are protected, and the Never Touch list keeps anything else safe.
+- **Works only inside your home folder.** Key folders like Documents, Desktop and Library are protected, and the Never Touch list keeps anything else safe. Time Machine snapshots belong to the whole disk, so thinning them is the exception here too
 - **Knows your tools.** Sweep recognizes build folders from about 20 ecosystems and games installed by launchers like Steam.
 - **Native and fast.** Built with SwiftUI. There's a menu bar app, a main window, a `sweep` CLI and a global ⌥⌘S shortcut.
 
@@ -68,6 +68,8 @@ These are listed for review but never ticked:
 - installers in Downloads
 - local AI models
 - old project folders
+
+When this Mac has local Time Machine snapshots, Clean Up lists them too, and **Hold to thin snapshots** asks macOS to reclaim about 1 GB from them while leaving the backups on your Time Machine drive alone
 
 ### Project folders
 Sweep suggests generated folders that haven't changed in 30 days. A folder counts only when its project file is beside it, so a random folder named `build` is left alone.

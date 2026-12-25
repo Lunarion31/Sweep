@@ -46,6 +46,9 @@ final class AppState {
     var scanning = false
     var scanStatus = ""
     var lastScan: Date?
+    var snapshots: [LocalSnapshots.Snapshot] = []
+    var snapshotsUnreadable = false
+    var thinning = false
 
     // Large files
     var largeFiles: [FoundFile] = []
@@ -209,6 +212,7 @@ final class AppState {
         guard !scanning else { return }
         scanning = true
         scanStatus = "Starting…"
+        loadSnapshots()
         Task.detached(priority: .userInitiated) {
             let cats = Scanner.scan { name in Task { @MainActor in self.scanStatus = "Checked \(name)" } }
             await MainActor.run {
@@ -218,6 +222,58 @@ final class AppState {
                 self.lastScan = Date()
                 self.scanning = false
             }
+        }
+    }
+
+    var showsSnapshots: Bool { !snapshots.isEmpty || snapshotsUnreadable || confirmed("Snapshots") != nil }
+
+    func loadSnapshots() {
+        guard !thinning else { return }
+        Task {
+            let found = await Task.detached(priority: .utility) { try? LocalSnapshots.list() }.value
+            if !thinning { show(found) }
+        }
+    }
+
+    func thinSnapshots() {
+        guard !busy, !thinning, !snapshots.isEmpty else { return }
+        busy = true
+        thinning = true
+        let confirmed = snapshots
+        Task {
+            do {
+                let result = try await Task.detached(priority: .userInitiated) { try LocalSnapshots.thin(confirmed: confirmed) }.value
+                switch result {
+                case .thinned(let removed, let remaining):
+                    show(remaining)
+                    if removed > 0 { confirm("Snapshots") }
+                case .changed(let current): show(current)
+                case .unverified: show(nil)
+                }
+                banner = Banner(message: Self.message(result), entries: [], isError: result == .unverified)
+                thinning = false
+            } catch {
+                banner = Banner(message: error.localizedDescription, entries: [], isError: true)
+                thinning = false
+                loadSnapshots()
+            }
+            busy = false
+            refreshDisk()
+        }
+    }
+
+    private func show(_ found: [LocalSnapshots.Snapshot]?) {
+        snapshots = found ?? []
+        snapshotsUnreadable = found == nil
+    }
+
+    static func message(_ result: LocalSnapshots.ThinResult) -> String {
+        switch result {
+        case .thinned(removed: 0, let remaining):
+            remaining.isEmpty ? "There are no Time Machine snapshots left to thin" : "macOS kept every Time Machine snapshot"
+        case .thinned(let removed, _): "Removed \(removed) Time Machine \(removed == 1 ? "snapshot" : "snapshots")"
+        case .changed: "New snapshots appeared, so check the list and hold again"
+        case .unverified: "Thinning finished, but the remaining snapshots couldn’t be read"
         }
     }
 

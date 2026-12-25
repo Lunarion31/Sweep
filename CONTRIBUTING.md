@@ -11,7 +11,7 @@ swift test
 
 ## Ground rules
 
-- **Safety first.** Sweep moves things to the Trash and never deletes outright, works only inside the home folder, and respects Never Touch. Changes must keep that true, with tests.
+- **Safety first.** Sweep moves things to the Trash and never deletes outright, works only inside the home folder, and respects Never Touch. Thinning Time Machine snapshots is the only exception, always behind press and hold. Changes must keep that true, with tests.
 - **New cleanup rules are review-only** unless the files are caches an app rebuilds on its own.
 - **Recognize folders by their project files**, not by name alone.
 
