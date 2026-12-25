@@ -231,9 +231,11 @@ final class FolderTree: @unchecked Sendable {
     }
 }
 
-/// `fold` ends in a zero.
+/// `fold` ends in a zero. Even one in plain letters can be that of another name: "ß" becomes "ss".
 private func isFold(_ fold: RawPath, of name: UnsafePointer<CChar>) -> Bool {
-    strcasecmp(fold, name) == 0 || fold.contains { $0 < 0 } && RawPath(name).folded[...] == fold.dropLast()
+    if strcasecmp(fold, name) == 0 { return true }
+    let name = UnsafeBufferPointer(start: name, count: strlen(name))
+    return name.contains { $0 < 0 } && RawPath(name).folded[...] == fold.dropLast()
 }
 
 extension RawPath {

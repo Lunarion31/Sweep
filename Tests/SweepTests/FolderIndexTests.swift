@@ -246,7 +246,7 @@ final class FolderIndexTests: XCTestCase {
 
     /// Makes one change, unless something is in the way.
     private func change(_ outside: URL) -> String {
-        let names = ["n0", "n1", "n2", "n3", ".hidden", "x.app", "é"]
+        let names = ["n0", "n1", "n2", "n3", ".hidden", "x.app", "é", "ß", "ﬁ"]
         let all = folders()
         let folder = all.randomElement(using: &random)!, other = all.randomElement(using: &random)!
         let name = names.randomElement(using: &random)!
