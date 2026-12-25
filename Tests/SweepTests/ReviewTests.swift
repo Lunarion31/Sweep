@@ -31,6 +31,17 @@ final class ReviewTests: XCTestCase {
         }
     }
 
+    func testOptionalProviderRoutesOnlyToAIML() throws {
+        for queue in [false, true] {
+            let request = try AIReview.request(facts: "sample", key: "test-only", queue: queue, provider: .aiml)
+            XCTAssertEqual(request.url?.absoluteString, "https://api.aimlapi.com/v1/chat/completions")
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Title"))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-only")
+            XCTAssertFalse(String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self).contains("test-only"))
+        }
+        XCTAssertEqual(ReviewProvider.aiml.keysPage.host, "aimlapi.com")
+    }
+
     func testResponseHandling() throws {
         let good = Data(#"{"choices":[{"message":{"content":"  Preview it first.  "}}]}"#.utf8)
         XCTAssertEqual(try AIReview.decode(good, status: 200), "Preview it first.")
