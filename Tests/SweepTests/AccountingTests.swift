@@ -42,10 +42,8 @@ final class AccountingTests: XCTestCase {
 
     func testSparseFileCountsAllocatedBlocks() throws {
         let file = try sparse("sparse/big")
-        let u = FS.usage(of: file)
-        XCTAssertEqual(u.logical, 1 << 30)
-        XCTAssertLessThan(u.allocated, 1 << 20)
-        XCTAssertEqual(u.allocated, try du(file))
+        XCTAssertLessThan(FS.size(of: file), 1 << 20)
+        XCTAssertEqual(FS.size(of: file), try du(file))
     }
 
     func testHardLinksCountOnce() throws {
@@ -54,17 +52,14 @@ final class AccountingTests: XCTestCase {
         let dir = root.appendingPathComponent("links")
         XCTAssertEqual(FS.size(of: dir), try du(dir))
         XCTAssertLessThan(FS.size(of: dir), 3 << 20)
-        XCTAssertEqual(FS.usage(of: dir).logical, 2 << 20)
     }
 
-    func testSharedTrackerAcrossSiblings() throws {
+    func testLinkedFileCountsForTheFirstFolder() throws {
         let a = try write("one/a", bytes: 1 << 20)
         try fm.createDirectory(at: root.appendingPathComponent("two"), withIntermediateDirectories: true)
         try fm.linkItem(at: a, to: root.appendingPathComponent("two/a"))
-        let links = FS.LinkTracker()
-        let total = FS.size(of: root.appendingPathComponent("one"), links: links)
-                  + FS.size(of: root.appendingPathComponent("two"), links: links)
-        XCTAssertEqual(total, try du(root))
+        let sizes = FS.sizes(of: ["one", "two"].map(root.appendingPathComponent))
+        XCTAssertEqual(sizes, [try du(root), 0])
         // Measured alone, each folder still shows the file.
         XCTAssertGreaterThanOrEqual(FS.size(of: root.appendingPathComponent("two")), 1 << 20)
     }
@@ -80,7 +75,7 @@ final class AccountingTests: XCTestCase {
 
     func testMissingAndSymlinkRoots() throws {
         var errors: [Error] = []
-        XCTAssertEqual(FS.size(of: root.appendingPathComponent("nope"), onError: { errors.append($0) }), 0)
+        XCTAssertEqual(FS.sizes(of: [root.appendingPathComponent("nope")], onError: { errors.append($1) }), [0])
         XCTAssertEqual((errors.first as? CocoaError)?.code, .fileReadNoSuchFile)
         let target = try write("t", bytes: 1 << 20)
         let link = root.appendingPathComponent("l")

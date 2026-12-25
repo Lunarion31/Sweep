@@ -150,7 +150,9 @@ final class AppState {
         slicesDone = []
         groupEntries = [:]
         partialGroups = []
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .userInitiated) {
+            // Together they would only slow each other down, and the list takes a fraction of the time.
+            while await self.scanning { try? await Task.sleep(for: .milliseconds(20)) }
             Breakdown.measure(onEntries: { id, rows in
                 DispatchQueue.main.async { self.groupEntries[id] = rows }
             }, onPartial: { id in
@@ -189,7 +191,6 @@ final class AppState {
     // MARK: Clean Up
 
     var allItems: [CleanItem] { categories.flatMap(\.items) }
-    var foundTotal: Int64 { categories.reduce(0) { $0 + $1.total } }
     var cleanupSelection: [(String, Int64)] {
         let scanned = allItems.filter { selected.contains($0.path) && !queue.overlaps($0.path) }
         return scanned.map { ($0.path, $0.size) } + queue.items.map { ($0.path, $0.size) }

@@ -60,13 +60,6 @@ struct PathMenu: View {
     }
 }
 
-struct PageActions<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        HStack { Spacer(); content }
-    }
-}
-
 struct Working: View {
     let status: String
     var body: some View {
@@ -80,25 +73,14 @@ struct Working: View {
 
 struct EmptyCard: View {
     let symbol: String
-    var title: String? = nil
-    var button: String? = nil
-    var action: () -> Void = {}
+    let title: String
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: symbol).font(uiFont(28)).foregroundStyle(Theme.text2)
-            if let title { Text(title).font(uiFont(14, .medium)) }
-            if let button { Button(button, systemImage: "magnifyingglass", action: action) }
+            Text(title).font(uiFont(14, .medium))
         }
         .frame(maxWidth: .infinity, minHeight: 220)
         .card()
-    }
-}
-
-struct PillStat: View {
-    let value: String
-    var body: some View {
-        Text(value).font(uiFont(14, .semibold)).monospacedDigit()
-            .contentTransition(.numericText()).animation(.snappy, value: value)
     }
 }
 
@@ -249,8 +231,8 @@ struct StorageBreakdown: View {
                 Text("of \(FS.format(state.disk.total)) \(state.measuring ? "measured" : "used")").font(uiFont(13)).foregroundStyle(Theme.text2)
                 Spacer()
                 Button(state.measuring ? "Measuring" : "Rescan", systemImage: "arrow.clockwise") {
-                    state.measureBreakdown()
                     state.scan()
+                    state.measureBreakdown()
                 }
                 .disabled(state.measuring || state.scanning || state.busy)
             }
@@ -406,8 +388,8 @@ struct CleanUpView: View {
             }
         }
         .onAppear {
-            if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
             if state.lastScan == nil && !state.scanning { state.scan() }
+            if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
         }
         .onDisappear { state.hovered = nil }
     }
@@ -891,8 +873,8 @@ struct MenuPanel: View {
         .onAppear {
             state.refreshStats()
             state.liveStats(true)
-            if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
             if state.lastScan == nil && !state.scanning { state.scan() }
+            if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
         }
         .onDisappear { showMemory = false }
     }

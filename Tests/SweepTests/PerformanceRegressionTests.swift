@@ -32,7 +32,8 @@ final class PerformanceRegressionTests: XCTestCase {
             last = snapshot
         }
         let results = try XCTUnwrap(last)
-        XCTAssertEqual(Set(results), Set(Storage.list(root)))
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: results.map { ($0.name, $0.size) }),
+                       Dictionary(uniqueKeysWithValues: (1..<100).map { ("file-\($0)", FS.size(of: root.appendingPathComponent("file-\($0)"))) }))
         XCTAssertTrue(results.allSatisfy { $0.size > 0 })
     }
 

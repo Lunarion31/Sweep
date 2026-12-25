@@ -53,10 +53,9 @@ final class SmartCleanup {
                 names[app.name.lowercased().replacingOccurrences(of: " ", with: "")] = app.name
                 names[app.name.lowercased()] = app.name
             }
-            let links = FS.LinkTracker()
-            var found: [TriageItem] = []
+            var found: [TriageItem]
             if scope.isEmpty {
-                for folder in Triage.pileFolders { found += Triage.items(in: Paths.h(folder), links: links) }
+                found = Triage.items(Triage.pileFolders.flatMap { Triage.contents(of: Paths.h($0)) })
                 let piles = Triage.pileFolders.map { Paths.h($0).path + "/" }
                 let big = LargeFiles.find(minSize: 50_000_000, limit: 200)
                     .filter { f in !piles.contains { f.path.hasPrefix($0) } && !f.path.contains("/Library/")
@@ -71,15 +70,11 @@ final class SmartCleanup {
                                note: "\($0.kind) from an app that's no longer installed.", app: $0.owner)
                 }
             } else {
-                for url in scope {
+                found = Triage.items(scope.flatMap { url in
                     var dir: ObjCBool = false
                     FileManager.default.fileExists(atPath: url.path, isDirectory: &dir)
-                    if dir.boolValue && !NSWorkspace.shared.isFilePackage(atPath: url.path) {
-                        found += Triage.items(in: url, links: links) { Task.isCancelled }
-                    } else if let item = Triage.item(url, links: links) {
-                        found.append(item)
-                    }
-                }
+                    return dir.boolValue && !NSWorkspace.shared.isFilePackage(atPath: url.path) ? Triage.contents(of: url) : [url]
+                })
             }
             if Task.isCancelled { return }
             let excluded = NeverTouch.shared

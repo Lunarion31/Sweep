@@ -16,6 +16,8 @@ final class StorageTests: XCTestCase {
             let names = parent == Paths.home ? ["Library", "Projects", "Pictures", "Applications", "go", "Downloads", ".hidden"] : ["MobileSync", "Game"]
             return names.map { parent.appendingPathComponent($0) }
         })
+        // A file linked into both counts for the first.
+        XCTAssertEqual(locations.map(\.url.lastPathComponent).filter { ["Projects", "Game"].contains($0) }, ["Projects", "Game"])
         for item in locations {
             XCTAssertEqual(Breakdown.groupID(forPath: item.url.path + "/example"), item.id)
             XCTAssertFalse(locations.contains { item.url.path.hasPrefix($0.url.path + "/") })
