@@ -167,7 +167,10 @@ final class FolderIndexTests: XCTestCase {
     func testStartsAgainFromWhatWasSaved() throws {
         for i in 0..<20 { try write("a\(i % 3)/b\(i)/file", 100_000 * i) }
         check([top])
+        try write("a0/b6/file", 1_000_000)
         index.save()
+        XCTAssertFalse(try isRemembered("a0/b6", by: newIndex()), "It changed after the last scan")
+        XCTAssertFalse(try isRemembered("a0/b6"))
         let file = storage.appendingPathComponent("folders.index")
         XCTAssertEqual(try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
         try write("a1/b1/file", 2_000_000)

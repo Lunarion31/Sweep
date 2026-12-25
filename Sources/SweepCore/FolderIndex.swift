@@ -103,7 +103,7 @@ public final class FolderIndex: @unchecked Sendable {
     }
 
     /// What changed since the last time. Nil if that isn't known for sure.
-    private func changes(for state: inout State) -> FileChanges? {
+    private func changes(for state: inout State, timeout: Duration = .seconds(15)) -> FileChanges? {
         var changes = FileChanges()
         for _ in 0..<5 {
             let mounts = mounts()
@@ -115,7 +115,7 @@ public final class FolderIndex: @unchecked Sendable {
                     changes.folders.insert(RawPath((mount as NSString).deletingLastPathComponent))
                 }
             }
-            guard let news = state.watch?.news() else { return nil }
+            guard let news = state.watch?.news(timeout: timeout) else { return nil }
             changes.folders.formUnion(news.changes.folders)
             changes.replaced.formUnion(news.changes.replaced)
             state.event = news.until
@@ -172,6 +172,16 @@ public final class FolderIndex: @unchecked Sendable {
         // Don't hold up quitting for a scan that is about to start.
         guard lock.lock(before: Date() + 1) else { return }
         defer { lock.unlock() }
+        // The less has changed by the next launch, the sooner that is up to date.
+        if isOn, var old = state, old.watch != nil {
+            if let changes = changes(for: &old, timeout: .seconds(1)) {
+                old.tree.mark(changes)
+                state = old
+            } else {
+                // It may have told some of the changes already. A new one tells all of them again.
+                state?.watch = nil
+            }
+        }
         tidy()
         guard isOn, let state, !state.tree.isEmpty else { return }
         // It lists the names of folders and large files, so only for this user.

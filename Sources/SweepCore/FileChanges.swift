@@ -85,7 +85,7 @@ struct FileChanges {
         /// than macOS could tell, and it takes a new watch since that event to know the rest. Nil if that isn't possible.
         ///
         /// Changes arrive a little late, so this makes one itself and waits until that has arrived.
-        func news(timeout: Duration = .seconds(15)) -> (changes: FileChanges, until: FSEventStreamEventId, isBehind: Bool)? {
+        func news(timeout: Duration) -> (changes: FileChanges, until: FSEventStreamEventId, isBehind: Bool)? {
             let now = FileChanges.now
             let file = marker.appendingPathComponent(".changes-" + UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: file) }
