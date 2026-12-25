@@ -2,6 +2,13 @@
 
 All notable changes to Sweep are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.3.2] - 2026-12-24
+
+- Scans are 3 to 5 times faster: Sweep reads the disk with several threads, so the storage chart is ready in about 23 seconds instead of 77, and Large Files, Duplicates and Smart Cleanup finish in under 20. Thanks to @Soham407
+- Large Files and Duplicates no longer offer files inside apps and photo libraries
+- Connected iPhones and network drives no longer slow down or count in the storage chart
+- Sweep lets you know once that it's now available for Windows and Linux
+
 ## [1.3.1] - 2026-12-15
 
 - Click Memory in the menu bar panel to see the apps using the most memory, their helpers and browser tabs included, and quit one right there. Thanks to @Karahann for this, Sweep's first outside contribution
