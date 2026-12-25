@@ -7,6 +7,8 @@ struct SweepApp: App {
     @State private var state = AppState()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    init() { FolderIndex.shared.start() }
+
     var body: some Scene {
         Window("Sweep", id: "main") {
             MainView()
@@ -90,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationWillTerminate(_ notification: Notification) { FolderIndex.shared.save() }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()

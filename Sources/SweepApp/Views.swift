@@ -230,10 +230,7 @@ struct StorageBreakdown: View {
                 Counter(bytes: state.measuring ? min(measured, state.disk.used) : state.disk.used, size: 25, fullSizeUnit: true)
                 Text("of \(FS.format(state.disk.total)) \(state.measuring ? "measured" : "used")").font(uiFont(13)).foregroundStyle(Theme.text2)
                 Spacer()
-                Button(state.measuring ? "Measuring" : "Rescan", systemImage: "arrow.clockwise") {
-                    state.scan()
-                    state.measureBreakdown()
-                }
+                Button(state.measuring ? "Measuring" : "Rescan", systemImage: "arrow.clockwise", action: state.rescan)
                 .disabled(state.measuring || state.scanning || state.busy)
             }
 
@@ -389,7 +386,7 @@ struct CleanUpView: View {
         }
         .onAppear {
             if state.lastScan == nil && !state.scanning { state.scan() }
-            if state.slices.isEmpty && !state.measuring { state.measureBreakdown() }
+            if state.slices.isEmpty && !state.measuring { state.measureBreakdown() } else if !state.measuring { state.remember() }
         }
         .onDisappear { state.hovered = nil }
     }
@@ -487,6 +484,8 @@ struct StorageView: View {
 
     @State private var refresh = UUID()
     @State private var loading = true
+    /// What to read again, once, although nothing in it seems to have changed.
+    @State private var rescan: URL?
     private struct Request: Hashable { let url: URL; let refresh: UUID }
     private var current: URL { stack.last! }
 
@@ -515,7 +514,7 @@ struct StorageView: View {
                         Text("in Home").font(uiFont(13)).foregroundStyle(Theme.text2)
                     }
                 }
-                Button("Rescan", systemImage: "arrow.clockwise") { cache.removeAll(); refresh = UUID() }
+                Button("Rescan", systemImage: "arrow.clockwise") { cache.removeAll(); rescan = current; refresh = UUID() }
                     .disabled(loading || state.busy)
             }
             if stack.count == 1 && !loading && displayedLocation == current {
@@ -557,7 +556,8 @@ struct StorageView: View {
         loading = true
         // Keep the previous layout until the new folder has a drawable snapshot.
         var latest: [FolderEntry] = []
-        for await snapshot in Storage.snapshots(url) {
+        defer { rescan = nil }
+        for await snapshot in Storage.snapshots(url, again: rescan == url) {
             guard !Task.isCancelled, current == url, refresh == revision else { return }
             latest = snapshot
             if !entries.isEmpty && !snapshot.contains(where: { $0.size > 0 }) { continue }

@@ -151,8 +151,9 @@ final class AppState {
         groupEntries = [:]
         partialGroups = []
         Task.detached(priority: .userInitiated) {
-            // Together they would only slow each other down, and the list takes a fraction of the time.
-            while await self.scanning { try? await Task.sleep(for: .milliseconds(20)) }
+            // Together they would only slow each other down, and the list takes a fraction of the time
+            // unless the folders are known.
+            while await self.scanning, !FolderIndex.shared.isFilled { try? await Task.sleep(for: .milliseconds(20)) }
             Breakdown.measure(onEntries: { id, rows in
                 DispatchQueue.main.async { self.groupEntries[id] = rows }
             }, onPartial: { id in
@@ -167,8 +168,21 @@ final class AppState {
                     }
                 }
             }
-            await MainActor.run { self.measuring = false; self.measuringPath = "" }
+            await MainActor.run { self.measuring = false; self.measuringPath = ""; self.remember() }
         }
+    }
+
+    /// Gets the other pages ready while nobody waits. Without Full Disk Access, this could make macOS ask for permissions.
+    func remember() {
+        guard Permissions.hasFullDiskAccess else { return }
+        Task.detached(priority: .utility) { FolderIndex.shared.fill() }
+    }
+
+    /// Reads everything again.
+    func rescan() {
+        FolderIndex.shared.forget()
+        scan()
+        measureBreakdown()
     }
 
     /// Particles fly off the slices the removed items came from; the space moves into Trash.
@@ -232,8 +246,9 @@ final class AppState {
         guard !largeScanning else { return }
         largeStatus = "Reading your home folder…"
         largeScanning = true
+        let again = largeScanned
         Task.detached(priority: .userInitiated) {
-            let files = LargeFiles.find { n in Task { @MainActor in self.largeStatus = "Scanned \(n.formatted()) files" } }
+            let files = LargeFiles.find(again: again) { n in Task { @MainActor in self.largeStatus = "Scanned \(n.formatted()) files" } }
             await MainActor.run {
                 self.largeFiles = files
                 self.largeSelected = []
@@ -247,8 +262,9 @@ final class AppState {
         guard !dupScanning else { return }
         dupStatus = "Reading your home folder…"
         dupScanning = true
+        let again = dupScanned
         Task.detached(priority: .userInitiated) {
-            let groups = Duplicates.find { s in Task { @MainActor in self.dupStatus = s } }
+            let groups = Duplicates.find(again: again) { s in Task { @MainActor in self.dupStatus = s } }
             await MainActor.run {
                 self.dupGroups = groups
                 self.dupTrash = Set(groups.flatMap { $0.files.dropFirst().map(\.path) })

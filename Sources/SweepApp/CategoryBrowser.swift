@@ -85,7 +85,7 @@ struct CategoryBrowser: View {
             guard !Task.isCancelled else { return }
             system = info
             systemLoaded = true
-            let result = try? await Breakdown.listing(groupID: group.id, progress: { update in
+            let result = try? await Breakdown.listing(groupID: group.id, again: refreshing, progress: { update in
                 Task { @MainActor in
                     if token == generation && refreshedRoot == nil { interim = update }
                 }
@@ -98,7 +98,7 @@ struct CategoryBrowser: View {
         .task(id: LoadKey(folder: stack.last, waiting: waiting, refreshing: refreshing)) {
             guard !isOther, !waiting, rows == nil else { return }
             let folder = stack.last
-            guard let result = try? await Breakdown.listing(groupID: group.id, folder: folder),
+            guard let result = try? await Breakdown.listing(groupID: group.id, folder: folder, again: refreshing),
                   !Task.isCancelled else { return }
             if let folder { cache[folder] = result } else { refreshedRoot = result }
             refreshing = false
