@@ -17,7 +17,7 @@ private struct ClearWindow: NSViewRepresentable {
 // Control the backdrop once, so overlapping glass surfaces keep their original tints.
 private enum GlassOpacity {
   static let key = "glassOpacity"
-  static let standard = 0.10
+  static let standard = 1.0
 }
 
 private struct GlassShade: View {
@@ -86,9 +86,18 @@ private struct DesktopMaterial: NSViewRepresentable {
   func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
-/// The sidebar pane: Vitrum smoke glass over the desktop.
+extension GeometryProxy {
+  var windowCornerRadius: CGFloat? {
+    #if compiler(>=6.4)
+    if #available(macOS 27.0, *), let radius = concentricCornerRadii?.bottomLeading, radius > 0 { return radius }
+    #endif
+    return nil
+  }
+}
+
 struct VitrumSidebarPane: View {
-  var radius: CGFloat = 22
+  static let standardRadius: CGFloat = 22
+  var radius = standardRadius
   @Environment(\.accessibilityReduceTransparency) private var opaque
   @Environment(\.colorSchemeContrast) private var contrast
 

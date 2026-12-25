@@ -89,6 +89,7 @@ struct EmptyCard: View {
 struct MainView: View {
     @Environment(AppState.self) var state
     @State private var tool: Tool?
+    @State private var sidebarRadius = VitrumSidebarPane.standardRadius
     @AppStorage("announcedDesktop") private var announcedDesktop = false
 
     /// Tells each user once that Sweep also runs on Windows and Linux.
@@ -109,11 +110,12 @@ struct MainView: View {
         HStack(spacing:0) {
             Sidebar(tool:$tool).frame(width:208)
                 .shadow(color: .black.opacity(0.40), radius: 1.5, y: 0.5)
-                .background { VitrumSidebarPane(radius: 22) }
+                .background { VitrumSidebarPane(radius: sidebarRadius) }
                 .padding(.horizontal,9).padding(.bottom,9)
                 .background {
-                    // Same tint as the page, so the pane floats on one surface instead of a lighter strip.
-                    PageBackdrop().ignoresSafeArea()
+                    PageBackdrop()
+                        .onGeometryChange(for: CGFloat.self) { $0.windowCornerRadius ?? VitrumSidebarPane.standardRadius } action: { sidebarRadius = $0 }
+                        .ignoresSafeArea()
                 }
             VStack(spacing:0) {
                 HStack(spacing:14) {
