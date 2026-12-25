@@ -41,8 +41,8 @@ func isPackage(_ path: String) -> Bool {
 
 public enum LargeFiles {
     /// Biggest files in your home folder (outside ~/Library and the Trash).
-    public static func find(minSize: Int64 = 100 * 1_000_000, limit: Int = 500, progress: ((Int) -> Void)? = nil) -> [FoundFile] {
-        let files = FS.files(in: [Paths.home], skipping: ["Library", ".Trash"].map { Paths.h($0).path },
+    public static func find(minSize: Int64 = 100 * 1_000_000, limit: Int = 500, again: Bool = false, progress: ((Int) -> Void)? = nil) -> [FoundFile] {
+        let files = FS.files(in: [Paths.home], skipping: ["Library", ".Trash"].map { Paths.h($0).path }, index: .shared, again: again,
                              FS.Search(minSize: minSize, logical: false, skipHidden: false), progress: progress)
         return Array(files.filter { Protection.allowed(URL(fileURLWithPath: $0.path)) }.sorted { $0.size > $1.size }.prefix(limit))
     }
@@ -60,8 +60,8 @@ public enum Duplicates {
     public static let defaultRoots = ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music"].map(Paths.h)
 
     /// Byte-for-byte identical files: grouped by size, then by a partial hash, then by a full SHA-256.
-    public static func find(roots: [URL] = defaultRoots, minSize: Int64 = 1_000_000, progress: ((String) -> Void)? = nil) -> [DuplicateGroup] {
-        let files = FS.files(in: roots, FS.Search(minSize: minSize, logical: true, skipHidden: true)) { progress?("Looked at \($0) files") }
+    public static func find(roots: [URL] = defaultRoots, minSize: Int64 = 1_000_000, again: Bool = false, progress: ((String) -> Void)? = nil) -> [DuplicateGroup] {
+        let files = FS.files(in: roots, index: .shared, again: again, FS.Search(minSize: minSize, logical: true, skipHidden: true)) { progress?("Looked at \($0) files") }
             .filter { Protection.allowed(URL(fileURLWithPath: $0.path)) }
         return groups(of: files, progress: progress)
     }
@@ -125,7 +125,7 @@ public struct FolderEntry: Identifiable, Hashable, Sendable {
 
 public enum Storage {
     /// Enumerate and sort off the main actor. A slow consumer only needs the newest snapshot.
-    public static func snapshots(_ url: URL) -> AsyncStream<[FolderEntry]> {
+    public static func snapshots(_ url: URL, again: Bool = false) -> AsyncStream<[FolderEntry]> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { stream in
             let task = Task.detached(priority: .userInitiated) {
                 defer { stream.finish() }
@@ -147,7 +147,7 @@ public enum Storage {
                     stream.yield(rows.filter { $0.size != 0 }.sorted { $0.size > $1.size })
                     last = .now
                 }
-                let sizes = FS.sizes(of: children, finished: { i, sizes in
+                let sizes = FS.sizes(of: children, index: .shared, again: again, finished: { i, sizes in
                     rows[i].size = sizes[i]
                     // Let each map resize settle before sorting and publishing again.
                     if last.duration(to: .now) >= .milliseconds(400) { publish() }

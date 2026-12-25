@@ -114,7 +114,7 @@ public enum Breakdown {
         finishGroups([])
         var partial: Set<Int> = []
         // One disk bar: a file linked into several places counts in the first one only.
-        _ = FS.sizes(of: locations.map(\.url), skipping: FS.remoteMounts(), onError: { i, error in
+        _ = FS.sizes(of: locations.map(\.url), skipping: FS.remoteMounts(), index: .shared, onError: { i, error in
             // Missing optional folders are normal. Access failures leave an incomplete estimate.
             if (error as? CocoaError)?.code != .fileReadNoSuchFile, partial.insert(group[i]).inserted { onPartial(locations[i].id) }
         }, progress: { path, sizes in
@@ -151,7 +151,7 @@ public enum Breakdown {
         public let partial: Bool
     }
 
-    public static func listing(groupID id: String, folder: URL? = nil, progress: (@Sendable (Listing) -> Void)? = nil) async throws -> Listing {
+    public static func listing(groupID id: String, folder: URL? = nil, again: Bool = false, progress: (@Sendable (Listing) -> Void)? = nil) async throws -> Listing {
         var partial = false
         func children(_ parent: URL) -> [URL] {
             do { return try FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil) }
@@ -170,7 +170,7 @@ public enum Breakdown {
             Listing(entries: rows.compactMap { $0 }.filter { $0.size > 0 }.sorted { $0.size > $1.size }, partial: partial)
         }
         var last = ContinuousClock.now - .seconds(1)
-        let sizes = FS.sizes(of: urls, skipping: FS.remoteMounts(), onError: { _, error in
+        let sizes = FS.sizes(of: urls, skipping: FS.remoteMounts(), index: .shared, again: again, onError: { _, error in
             if (error as? CocoaError)?.code != .fileReadNoSuchFile { partial = true }
         }, finished: { i, sizes in
             rows[i] = entry(urls[i], size: sizes[i])

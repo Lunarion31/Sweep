@@ -40,6 +40,7 @@ final class SmartCleanup {
     }
 
     func scan(_ urls: [URL]? = nil) {
+        let again = urls == nil
         if let urls { scope = urls }
         task?.cancel()
         scanning = true; scanned = false; error = nil; asking = false
@@ -57,7 +58,7 @@ final class SmartCleanup {
             if scope.isEmpty {
                 found = Triage.items(Triage.pileFolders.flatMap { Triage.contents(of: Paths.h($0)) })
                 let piles = Triage.pileFolders.map { Paths.h($0).path + "/" }
-                let big = LargeFiles.find(minSize: 50_000_000, limit: 200)
+                let big = LargeFiles.find(minSize: 50_000_000, limit: 200, again: again)
                     .filter { f in !piles.contains { f.path.hasPrefix($0) } && !f.path.contains("/Library/")
                         && !f.path.contains("/.git/") && !f.path.contains("/node_modules/") }
                 found += big.map { TriageItem(path: $0.path, size: $0.size, isFolder: false, modified: $0.modified, opened: $0.opened) }

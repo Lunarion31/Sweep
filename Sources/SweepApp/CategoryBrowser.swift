@@ -80,12 +80,13 @@ struct CategoryBrowser: View {
         .onChange(of: stack) { search = "" }
         .task(id: generation) {
             guard group.id == Breakdown.otherID else { return }
-            let token = generation
+            // Browsing a folder meanwhile resets it.
+            let token = generation, again = refreshing
             let info = await SystemStorage.inspect()
             guard !Task.isCancelled else { return }
             system = info
             systemLoaded = true
-            let result = try? await Breakdown.listing(groupID: group.id, progress: { update in
+            let result = try? await Breakdown.listing(groupID: group.id, again: again, progress: { update in
                 Task { @MainActor in
                     if token == generation && refreshedRoot == nil { interim = update }
                 }
@@ -98,7 +99,7 @@ struct CategoryBrowser: View {
         .task(id: LoadKey(folder: stack.last, waiting: waiting, refreshing: refreshing)) {
             guard !isOther, !waiting, rows == nil else { return }
             let folder = stack.last
-            guard let result = try? await Breakdown.listing(groupID: group.id, folder: folder),
+            guard let result = try? await Breakdown.listing(groupID: group.id, folder: folder, again: refreshing),
                   !Task.isCancelled else { return }
             if let folder { cache[folder] = result } else { refreshedRoot = result }
             refreshing = false
