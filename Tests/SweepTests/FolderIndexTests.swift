@@ -128,6 +128,22 @@ final class FolderIndexTests: XCTestCase {
         }
     }
 
+    /// macOS takes that space back later and doesn't report it.
+    func testReadsFilesWithSpareSpaceAgain() throws {
+        try write("a/file", 100_000)
+        check([top])
+        XCTAssertTrue(try isRemembered("a"))
+        let file = try FileHandle(forWritingTo: top.appendingPathComponent("a/file"))
+        var space = fstore_t(fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0, fst_length: 3_000_000, fst_bytesalloc: 0)
+        guard fcntl(file.fileDescriptor, F_PREALLOCATE, &space) == 0 else { throw XCTSkip("Can't reserve space") }
+        try file.close()
+        check([top])
+        XCTAssertFalse(try isRemembered("a"))
+        try write("a/file", 100_000)
+        check([top])
+        XCTAssertTrue(try isRemembered("a"))
+    }
+
     /// macOS doesn't report the removal of a file's last link right after that of another.
     func testNoticesWhenTheLastLinkGoes() throws {
         for removals in [["a/one", "b/two"], ["b/two", "a/one"]] {

@@ -34,6 +34,9 @@ struct FolderRecord {
     /// Where the files in it are stored.
     let device: dev_t
     private(set) var hasLinks = false
+    /// Whether a file takes up more than it holds. macOS reserves space for files that grow, up to 16 MB,
+    /// and takes back the rest some time later without reporting a change.
+    private(set) var hasSpareSpace = false
     private(set) var errors: [Int32] = []
 
     /// Reads one folder, not the folders in it, through a buffer of fixed size. `fts` gets its sizes from
@@ -54,6 +57,7 @@ struct FolderRecord {
         }
         bytes = builder.encoded
         hasLinks = builder.header.links > 0
+        hasSpareSpace = builder.hasSpareSpace
         folders = builder.ids
         errors = builder.errors
     }
@@ -67,6 +71,7 @@ struct FolderRecord {
         var position = 0
         var folders = Section(), links = Section(), files = Section()
         var ids: [FolderID] = []
+        var hasSpareSpace = false
         var errors: [Int32] = []
 
         struct Section {
@@ -93,6 +98,7 @@ struct FolderRecord {
                 ids.append(FolderID(st, home: home))
                 return
             }
+            if st.st_blocks * 512 - st.st_size > 1 << 16 { hasSpareSpace = true }
             if st.st_nlink > 1 {
                 header.links += 1
                 links.bytes.appendNumber(st.st_ino)

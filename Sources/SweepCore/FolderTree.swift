@@ -76,7 +76,7 @@ final class FolderTree: @unchecked Sendable {
         node.record = append(record.bytes[...], firstNode: record.folders.isEmpty ? 0 : UInt32(nodes.count))
         node.disk = disk
         node.hadLinks = node.hadLinks || record.hasLinks
-        node.isStale = marks != self.marks || !record.errors.isEmpty || node.hadLinks
+        node.isStale = marks != self.marks || !record.errors.isEmpty || node.hadLinks || record.hasSpareSpace
         nodes[Int(folder.node)] = node
         nodes += record.folders.map { known[$0] ?? Node(id: $0) }
         go(folder, node, &walk)
