@@ -452,7 +452,7 @@ pub fn smart(app: &mut App, ui: &mut Ui) {
                     "Send file names and folders to the AI. Without them it sees only types, sizes and dates.",
                 );
             } else if button(ui, Role::Secondary, "✨ Set up AI")
-                .on_hover_text("Add an OpenRouter key in Settings")
+                .on_hover_text(format!("Add an {} key in Settings", ai::provider().name()))
                 .clicked()
             {
                 app.tool = crate::Tool::Settings;
@@ -1111,10 +1111,29 @@ pub fn settings(app: &mut App, ui: &mut Ui) {
         card().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(title("Ask an AI", 15.0));
-            ui.label(RichText::new("Smart Cleanup and Ask Sweep use your OpenRouter key. Ask Sweep previews names and relative paths before sending. The key is kept in your system's password store.").color(TEXT2).size(12.0));
+            let current = ai::provider();
+            ui.label(RichText::new(format!("Smart Cleanup and Ask Sweep use your {} key. Ask Sweep previews names and relative paths before sending. The key is kept in your system's password store.", current.name())).color(TEXT2).size(12.0));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut st.key_input).password(true).hint_text(if saved { "Key saved" } else { "sk-or-…" }).desired_width(320.0).margin(egui::Margin::symmetric(10, 8)));
+                let mut chosen = current;
+                egui::ComboBox::from_id_salt("ai_provider")
+                    .selected_text(chosen.name())
+                    .show_ui(ui, |ui| {
+                        for p in ai::Provider::ALL {
+                            ui.selectable_value(&mut chosen, p, p.name());
+                        }
+                    });
+                if chosen != current {
+                    ai::set_provider(chosen);
+                    st.key_input.clear();
+                    st.key_saved = None;
+                    st.message = None;
+                }
+                ui.hyperlink_to("Get API key ↗", chosen.keys_page());
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut st.key_input).password(true).hint_text(if saved { "Key saved" } else { current.hint() }).desired_width(320.0).margin(egui::Margin::symmetric(10, 8)));
                 if button(ui, Role::Primary, if saved { "Replace" } else { "Save key" }).clicked() {
                     match ai::key::save(&st.key_input) {
                         Ok(()) => { st.key_input.clear(); st.key_saved = Some(true); st.message = Some("Saved".into()); }

@@ -84,9 +84,10 @@ impl Ask {
                         ui.spinner();
                     }
                     Some(Phase::Preview(data)) => {
-                        let message = concat!(
-                            "Review the names and relative paths you’ll share with OpenRouter ",
-                            "and the model provider. File contents stay on this computer."
+                        let message = format!(
+                            "Review the names and relative paths you’ll share with {} \
+                             and the model provider. File contents stay on this computer.",
+                            sweep_core::ai::provider().name()
                         );
                         ui.label(RichText::new(message).color(TEXT2));
                         card()
@@ -113,7 +114,8 @@ impl Ask {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     send =
-                                        button(ui, Role::Primary, "Send to OpenRouter").clicked();
+                                        button(ui, Role::Primary, &format!("Send to {}", sweep_core::ai::provider().name()))
+                                            .clicked();
                                 },
                             );
                         });
