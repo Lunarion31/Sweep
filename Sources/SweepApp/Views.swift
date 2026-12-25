@@ -703,12 +703,20 @@ struct SettingsView: View {
     @Environment(AppState.self) var state
     @State private var fda = Permissions.hasFullDiskAccess
     @AppStorage("suggestProjectCleanup") private var suggestProjects = true
+    @AppStorage(MenuLabel.freeSpaceKey) private var menuBarFreeSpace = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 UpdateSettings()
                 AppearanceSettings()
+
+                SettingHeader(icon: "menubar.rectangle", title: "Free space in the menu bar",
+                              detail: "Show how much space is free next to the Sweep icon") {
+                    Toggle("Free space in the menu bar", isOn: $menuBarFreeSpace).labelsHidden().toggleStyle(.switch)
+                }
+                .settingsCard()
+
                 SmartSettings()
 
                 SettingHeader(icon: "folder.badge.gearshape", title: "Old project folders",
