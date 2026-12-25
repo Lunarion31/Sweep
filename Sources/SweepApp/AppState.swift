@@ -91,6 +91,7 @@ final class AppState {
     var hovered: String?
     let field = ParticleField()
     private var lastPathUpdate = Date.distantPast
+    @ObservationIgnored private var filling: Task<Void, Never>?
 
     // Monitor
     var disk = DiskInfo.current()
@@ -143,14 +144,16 @@ final class AppState {
 
     func bytes(for groupID: String) -> Int64 { groupID == Breakdown.otherID ? otherBytes : (slices[groupID] ?? 0) }
 
-    func measureBreakdown() {
+    func measureBreakdown(again: Bool = false) {
         guard !measuring else { return }
         measuring = true
         slices = [:]
         slicesDone = []
         groupEntries = [:]
         partialGroups = []
+        if again { filling?.cancel(); filling = nil }
         Task.detached(priority: .userInitiated) {
+            if again { FolderIndex.shared.forget() }
             // Together they would only slow each other down, and the list takes a fraction of the time
             // unless the folders are known.
             while await self.scanning, !FolderIndex.shared.isFilled { try? await Task.sleep(for: .milliseconds(20)) }
@@ -175,14 +178,17 @@ final class AppState {
     /// Gets the other pages ready while nobody waits. Without Full Disk Access, this could make macOS ask for permissions.
     func remember() {
         guard Permissions.hasFullDiskAccess else { return }
-        Task.detached(priority: .utility) { FolderIndex.shared.fill() }
+        guard filling == nil else { return }
+        filling = Task.detached(priority: .utility) {
+            FolderIndex.shared.fill()
+            await MainActor.run { if !Task.isCancelled { self.filling = nil } }
+        }
     }
 
     /// Reads everything again.
     func rescan() {
-        FolderIndex.shared.forget()
         scan()
-        measureBreakdown()
+        measureBreakdown(again: true)
     }
 
     /// Particles fly off the slices the removed items came from; the space moves into Trash.

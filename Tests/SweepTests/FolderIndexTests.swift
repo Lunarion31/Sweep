@@ -104,6 +104,18 @@ final class FolderIndexTests: XCTestCase {
         XCTAssertEqual(size(again: false), FS.sizes(of: [top]))
     }
 
+    /// As when Rescan is pressed while it reads.
+    func testFillingCanBeCancelled() async throws {
+        try write("a/file", 5000)
+        let index = index!
+        let filling = Task.detached { withUnsafeCurrentTask { $0?.cancel() }; index.fill() }
+        await filling.value
+        XCTAssertFalse(index.isFilled)
+        index.fill()
+        XCTAssertTrue(index.isFilled)
+        check([top])
+    }
+
     func testCountsFilesThatAreStillBeingWritten() throws {
         try write("open/file", 1000)
         let file = try FileHandle(forWritingTo: top.appendingPathComponent("open/file"))

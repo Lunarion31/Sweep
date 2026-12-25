@@ -82,7 +82,7 @@ struct FolderRecord {
             position += 1
             var st = known ?? stat()
             if known == nil, fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW) != 0 { errors.append(errno); return }
-            if name.pointee == CChar(UInt8(ascii: ".")) { header.hidden += 1 } else { header.visible += 1 }
+            if name.pointee == dot { header.hidden += 1 } else { header.visible += 1 }
             let type = st.st_mode & S_IFMT
             if type == S_IFLNK { return }
             if type == S_IFDIR {
@@ -111,7 +111,6 @@ struct FolderRecord {
 
         var encoded: [UInt8] {
             var bytes = [UInt8](repeating: 0, count: FolderRecord.fixedSize)
-            bytes.reserveCapacity(32 + folders.bytes.count + links.bytes.count + files.bytes.count)
             for number in [Int(header.blocks), header.visible, header.hidden, header.folders, header.links, header.files] {
                 bytes.appendNumber(UInt64(number))
             }

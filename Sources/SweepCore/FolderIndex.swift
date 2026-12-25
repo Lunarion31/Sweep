@@ -74,6 +74,7 @@ public final class FolderIndex: @unchecked Sendable {
     public func forget() { lock.withLock { state = nil } }
 
     /// Reads what no scan has read yet, or all of it once a day in case macOS missed a change. Then saves it.
+    /// Stops early if the current task is cancelled.
     public func fill() {
         let isDue = lock.withLock {
             guard !isFilling, -(state?.filled ?? .distantPast).timeIntervalSinceNow > 86400 else { return false }
@@ -85,8 +86,15 @@ public final class FolderIndex: @unchecked Sendable {
         guard let tree = current() else { return }
         // Looking into these could make an app fetch things from a server.
         let cloud = ["CloudStorage", "Mobile Documents"].map { Paths.h("Library/" + $0).path }
-        _ = FS.read(folders, skipping: FS.remoteMounts() + cloud, tree: tree, again: isFilled, search: nil, onError: nil, progress: nil, finished: nil)
-        lock.withLock { if state?.tree === tree { state?.filled = Date() } }
+        let again = isFilled
+        _ = FS.read(folders, skipping: FS.remoteMounts() + cloud, tree: tree, again: again, search: nil, onError: nil, progress: nil, finished: nil)
+        guard !Task.isCancelled else { return }
+        lock.withLock {
+            guard state?.tree === tree else { return }
+            state?.filled = Date()
+            // Otherwise most of it is what was replaced.
+            if !again { state?.size = tree.size }
+        }
         save()
     }
 
