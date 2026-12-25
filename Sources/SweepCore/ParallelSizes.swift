@@ -225,7 +225,7 @@ extension FS {
                 if node != 0, let tree {
                     node += UInt32(i)
                     let known = tree.nodes[Int(node)]
-                    if !again && known.record != 0 && !known.isStale && !known.isDated {
+                    if !again && known.record != 0 && !known.isStale {
                         order.append(position)
                         levels.append(Level(cursor: count(tree.bytes + Int(known.record), on: tree.disks[Int(known.disk)], path, order), path: path.count))
                         continue

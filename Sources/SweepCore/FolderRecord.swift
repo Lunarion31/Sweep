@@ -26,8 +26,7 @@ struct FolderRecord {
     }
 
     /// The first bytes say which node of a tree is the first folder in it. The others follow that one. Zero if they have none.
-    /// The next ones are the date.
-    static let fixedSize = 8
+    static let fixedSize = 4
     private(set) var bytes: [UInt8] = []
     /// What the folder is, and each folder in it.
     let id: FolderID
@@ -37,9 +36,6 @@ struct FolderRecord {
     private(set) var hasLinks = false
     private(set) var errors: [Int32] = []
 
-    /// When something was last added, removed or renamed in a folder, in a few bytes. Other dates give others, nearly always.
-    static func date(_ st: stat) -> UInt32 { UInt32(truncatingIfNeeded: st.st_mtimespec.tv_sec &* 1_000_000_007 &+ st.st_mtimespec.tv_nsec) }
-
     /// Reads one folder, not the folders in it, through a buffer of fixed size. `fts` gets its sizes from
     /// the same call, but keeps a record of every entry in a folder: too much with several readers.
     /// `home` is the disk that macOS runs from. Nil if the folder can't be opened.
@@ -47,7 +43,6 @@ struct FolderRecord {
         let fd = open(path + [0], O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { error = errno; return nil }
         defer { close(fd) }
-        // Before it is read: a later change gives it another date.
         var st = stat()
         fstat(fd, &st)
         id = FolderID(st, home: home)
@@ -57,7 +52,7 @@ struct FolderRecord {
             builder = Builder(fd: fd, home: home, largeFile: largeFile)
             builder.readOneByOne(path)
         }
-        bytes = builder.encoded(Self.date(st))
+        bytes = builder.encoded
         hasLinks = builder.header.links > 0
         folders = builder.ids
         errors = builder.errors
@@ -114,9 +109,8 @@ struct FolderRecord {
             }
         }
 
-        func encoded(_ date: UInt32) -> [UInt8] {
-            var bytes = [UInt8](repeating: 0, count: MemoryLayout<UInt32>.size)
-            withUnsafeBytes(of: date) { bytes += $0 }
+        var encoded: [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: FolderRecord.fixedSize)
             bytes.reserveCapacity(32 + folders.bytes.count + links.bytes.count + files.bytes.count)
             for number in [Int(header.blocks), header.visible, header.hidden, header.folders, header.links, header.files] {
                 bytes.appendNumber(UInt64(number))
@@ -198,12 +192,11 @@ struct FolderRecord {
     /// Reads the bytes of a record from front to back: the header, then links, files and folders.
     struct Cursor {
         private(set) var next: UnsafePointer<UInt8>
-        let firstNode, date: UInt32
+        let firstNode: UInt32
         let header: Header
 
         init(_ start: UnsafePointer<UInt8>) {
             firstNode = UnsafeRawPointer(start).loadUnaligned(as: UInt32.self)
-            date = UnsafeRawPointer(start).loadUnaligned(fromByteOffset: 4, as: UInt32.self)
             next = start + FolderRecord.fixedSize
             var header = Header()
             header.blocks = Int64(Self.number(&next))

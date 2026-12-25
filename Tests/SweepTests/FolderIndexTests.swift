@@ -130,6 +130,28 @@ final class FolderIndexTests: XCTestCase {
         }
     }
 
+    /// The name a file was opened by can be gone by the time it changes. Another one is still there.
+    func testNoticesChangesThroughARemovedName() throws {
+        for order in 0..<2 {
+            let names = ["a\(order)/one", "b\(order)/two"].map { top.appendingPathComponent($0) }
+            try write("a\(order)/one", 500_000)
+            try fm.createDirectory(at: names[1].deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.linkItem(at: names[0], to: names[1])
+            check([top])
+            let file = try FileHandle(forWritingTo: names[order])
+            try fm.removeItem(at: names[order])
+            check([top])
+            try file.seekToEnd()
+            try file.write(contentsOf: Data(repeating: 2, count: 3_000_000))
+            check([top])
+            try file.close()
+            check([top])
+            index.save()
+            index = newIndex()
+            check([top])
+        }
+    }
+
     func testStartsAgainFromWhatWasSaved() throws {
         for i in 0..<20 { try write("a\(i % 3)/b\(i)/file", 100_000 * i) }
         check([top])
@@ -252,7 +274,7 @@ final class FolderIndexTests: XCTestCase {
         let name = names.randomElement(using: &random)!
         let item = folder.appendingPathComponent(Bool.random(using: &random) ? name : name.uppercased()), target = other.appendingPathComponent(names.randomElement(using: &random)!)
         let bytes = [0, 700, 90_000, 1_200_000, 2_500_000].randomElement(using: &random)!
-        switch Int.random(in: 0..<11, using: &random) {
+        switch Int.random(in: 0..<12, using: &random) {
         case 0, 1:
             try? Data(repeating: 1, count: bytes).write(to: item)
             return "write \(item.path) \(bytes)"
@@ -274,6 +296,14 @@ final class FolderIndexTests: XCTestCase {
         case 9:
             truncate(item.path, off_t(bytes))
             return "truncate \(item.path) \(bytes)"
+        case 10:
+            // Go on writing to a file that has another name by then, or none.
+            let file = open(item.path, O_WRONLY), isRemoved = Bool.random(using: &random)
+            guard file >= 0 else { return "" }
+            _ = isRemoved ? unlink(item.path) : rename(item.path, target.path)
+            ftruncate(file, off_t(bytes))
+            close(file)
+            return "write \(item.path) \(bytes) after " + (isRemoved ? "it was removed" : "a move to \(target.path)")
         default:
             // Change something where nobody looks, and put it back.
             let away = outside.appendingPathComponent(UUID().uuidString)

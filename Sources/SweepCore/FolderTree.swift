@@ -13,9 +13,9 @@ final class FolderTree: @unchecked Sendable {
         var disk: UInt8 = 0
         /// Whether it has to be read again. What is known of the folders in it may still be right.
         var isStale = false
-        /// Whether it has or had a file with several hard links. macOS doesn't always report when the last of them is
-        /// removed, so such a folder has to be read again if it has another date.
-        var isDated = false
+        /// Whether it has or had a file with several hard links. macOS doesn't report all changes to those, such as
+        /// the removal of the last link, so the folder is always stale.
+        var hadLinks = false
     }
 
     private static let none = Node(id: FolderID(stat(), home: 0))
@@ -54,12 +54,9 @@ final class FolderTree: @unchecked Sendable {
 
     /// Walks a folder if what it holds is known. If it has to be read first, returns the `marks` that `store` needs.
     func walk(_ folder: FS.Folder, _ walk: inout FS.Walk) -> Int? {
-        var st = stat()
-        let isDated = lock.withLock { nodes[Int(folder.node)].isDated }
-        let date = isDated && lstat(folder.path + [0], &st) == 0 ? FolderRecord.date(st) : nil
         lock.lock(); defer { lock.unlock() }
         let node = nodes[Int(folder.node)]
-        guard !walk.again, node.record != 0, !node.isStale, !node.isDated || cursor(at: node.record).date == date else { return marks }
+        guard !walk.again, node.record != 0, !node.isStale else { return marks }
         go(folder, node, &walk)
         return nil
     }
@@ -78,8 +75,8 @@ final class FolderTree: @unchecked Sendable {
         if !tops.isEmpty { for top in tops.removeValue(forKey: folder.path.folded) ?? [] { known[nodes[Int(top.node)].id] = nodes[Int(top.node)] } }
         node.record = append(record.bytes[...], firstNode: record.folders.isEmpty ? 0 : UInt32(nodes.count))
         node.disk = disk
-        node.isStale = marks != self.marks || !record.errors.isEmpty
-        node.isDated = node.isDated || record.hasLinks
+        node.hadLinks = node.hadLinks || record.hasLinks
+        node.isStale = marks != self.marks || !record.errors.isEmpty || node.hadLinks
         nodes[Int(folder.node)] = node
         nodes += record.folders.map { known[$0] ?? Node(id: $0) }
         go(folder, node, &walk)
@@ -92,10 +89,6 @@ final class FolderTree: @unchecked Sendable {
         guard disks.count < UInt8.max else { return nil }
         disks.append(disk)
         return UInt8(disks.count - 1)
-    }
-
-    private func cursor(at record: UInt32) -> FolderRecord.Cursor {
-        bytes.withUnsafeBufferPointer { FolderRecord.Cursor($0.baseAddress! + Int(record)) }
     }
 
     private func go(_ folder: FS.Folder, _ node: Node, _ walk: inout FS.Walk) {
