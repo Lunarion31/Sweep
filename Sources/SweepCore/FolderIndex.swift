@@ -8,8 +8,8 @@ import Foundation
 public final class FolderIndex: @unchecked Sendable {
     public static let shared = FolderIndex(folders: [Paths.home, URL(fileURLWithPath: "/Applications")] + Breakdown.sharedRoots, storage: Paths.support)
 
-    /// Reading this many changes takes about five seconds. Past that, a full scan is nearly as fast.
-    static let mostChanges: FSEventStreamEventId = 10_000_000
+    /// Reading the history of this many changes takes about five seconds. Past that, a full scan is nearly as fast.
+    static let mostChanges: FSEventStreamEventId = 3_000_000
 
     private struct State {
         var tree: FolderTree
@@ -48,21 +48,19 @@ public final class FolderIndex: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         tidy()
         guard isOn, let (home, history) = disk(), (try? FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)) != nil else { return nil }
-        // Before anything is read: what happens from here on is news for the next call.
-        let event = FileChanges.now
         if var old = state, old.tree.home == home, old.history == history {
             let changes = changes(for: &old)
             if let changes {
                 old.tree.mark(changes)
-                old.event = event
                 state = old
                 return old.tree
             }
             // Better no news at all than a long wait for each scan.
             if old.watch?.isBroken == true { isOn = false; state = nil; return nil }
         }
-        var new = State(tree: FolderTree(home: home), history: history, event: event)
-        _ = follow(&new)
+        // Before anything is read: what happens from here on is news for the next call.
+        var new = State(tree: FolderTree(home: home), history: history, event: FileChanges.now)
+        _ = watch(&new, mounts())
         state = new
         return new.tree
     }
@@ -104,22 +102,39 @@ public final class FolderIndex: @unchecked Sendable {
         return (st.st_dev, history)
     }
 
+    /// What changed since the last time. Nil if that isn't known for sure.
     private func changes(for state: inout State) -> FileChanges? {
-        guard state.watch != nil || FileChanges.now >= state.event && FileChanges.now - state.event < Self.mostChanges else { return nil }
-        let mounts = follow(&state)
-        guard var changes = state.watch?.news() else { return nil }
-        changes.folders.formUnion(FileChanges.foldersBeingWritten())
-        for mount in mounts {
-            changes.replaced.insert(RawPath(mount))
-            changes.folders.insert(RawPath((mount as NSString).deletingLastPathComponent))
+        var changes = FileChanges()
+        for _ in 0..<5 {
+            let mounts = mounts()
+            if state.watch == nil {
+                guard FileChanges.now >= state.event && FileChanges.now - state.event < Self.mostChanges else { return nil }
+                // What changed on other disks can't be asked for later.
+                for mount in watch(&state, mounts) {
+                    changes.replaced.insert(RawPath(mount))
+                    changes.folders.insert(RawPath((mount as NSString).deletingLastPathComponent))
+                }
+            }
+            guard let news = state.watch?.news() else { return nil }
+            changes.folders.formUnion(news.changes.folders)
+            changes.replaced.formUnion(news.changes.replaced)
+            state.event = news.until
+            if !news.isBehind && mounts == state.mounts {
+                changes.folders.formUnion(FileChanges.foldersBeingWritten())
+                return changes
+            }
+            state.watch = nil
         }
-        return changes
+        return nil
     }
 
-    /// Watches the folders and what is mounted in them. Returns where that is something else than before.
-    private func follow(_ state: inout State) -> Set<String> {
-        let mounts = Set(FS.mounts().filter { mount in mount.isDisk && folders.contains { mount.path.hasPrefix($0.path + "/") } }.map(\.path))
-        guard state.watch == nil || mounts != state.mounts else { return [] }
+    /// Where other disks are mounted in the folders.
+    private func mounts() -> Set<String> {
+        Set(FS.mounts().filter { mount in mount.isDisk && folders.contains { mount.path.hasPrefix($0.path + "/") } }.map(\.path))
+    }
+
+    /// Watches the folders and what is mounted in them. Returns where that is or was.
+    private func watch(_ state: inout State, _ mounts: Set<String>) -> Set<String> {
         let all = folders + mounts.sorted().map { URL(fileURLWithPath: $0) }
         state.watch = FileChanges.Watch(all, since: state.event, marker: storage) { [weak self] in
             DispatchQueue.global(qos: .utility).async { _ = self?.current() }
@@ -129,7 +144,7 @@ public final class FolderIndex: @unchecked Sendable {
             return lstat(path, &st) == 0 ? st.st_dev : nil
         } + [state.tree.home]))
         defer { state.mounts = mounts }
-        return mounts.symmetricDifference(state.mounts)
+        return mounts.union(state.mounts)
     }
 
     /// Leaves out what isn't in use any more, unless a scan is still adding to it.

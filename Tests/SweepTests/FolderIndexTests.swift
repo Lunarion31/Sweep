@@ -215,11 +215,13 @@ final class FolderIndexTests: XCTestCase {
         }
         let image = root.appendingPathComponent("disk.sparseimage").path, disk = top.appendingPathComponent("disk")
         try write("disk/below", 300_000)
+        try write("a/b/file", 100_000)
         check([top])
         guard try hdiutil("create", "-size", "20m", "-fs", "APFS", "-type", "SPARSE", image) else { throw XCTSkip("Can't make a disk image") }
         for start in 1...2 {
             guard try hdiutil("attach", image, "-mountpoint", disk.path, "-nobrowse") else { throw XCTSkip("Can't mount a disk image") }
             defer { _ = try? hdiutil("detach", disk.path, "-force") }
+            XCTAssertTrue(try isRemembered("a/b"), "The other folders didn't change")
             try write("disk/a/file", 100_000 * start)
             check([top])
             XCTAssertTrue(try isRemembered("disk/a"))
@@ -231,6 +233,7 @@ final class FolderIndexTests: XCTestCase {
             XCTAssertFalse(try isRemembered("disk/a"))
             check([top])
             XCTAssertTrue(try hdiutil("detach", disk.path, "-force"))
+            XCTAssertTrue(try isRemembered("a/b"))
             check([top])
         }
     }

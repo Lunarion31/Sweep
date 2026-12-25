@@ -51,20 +51,23 @@ struct FileChanges {
         private let listener: Listener
         private let queue = DispatchQueue(label: "sweep.changes")
         private let marker: URL
+        /// Everything up to this event has been told.
+        private var known: FSEventStreamEventId
         /// Whether macOS has stopped to answer.
         private(set) var isBroken = false
 
         /// Starts with what changed since `event`. Calls `onMany` when there is a lot of news.
         init?(_ folders: [URL], since event: FSEventStreamEventId, marker: URL, onMany: @escaping () -> Void) {
             self.marker = marker
-            listener = Listener(onMany)
+            known = FileChanges.now
+            listener = Listener(since: known, onMany)
             var context = FSEventStreamContext()
             context.info = Unmanaged.passUnretained(listener).toOpaque()
             // `news` doesn't wait for the latency. It keeps the app asleep in between.
-            guard let stream = FSEventStreamCreate(nil, { _, info, count, paths, flags, _ in
+            guard let stream = FSEventStreamCreate(nil, { _, info, count, paths, flags, events in
                 let listener = Unmanaged<Listener>.fromOpaque(info!).takeUnretainedValue()
                 let paths = paths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
-                for i in 0..<count { listener.add(paths[i], Int(flags[i])) }
+                for i in 0..<count { listener.add(paths[i], Int(flags[i]), events[i]) }
             }, &context, (folders + [marker]).map(\.path) as CFArray, event, 10, FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents)) else { return nil }
             self.stream = stream
             FSEventStreamSetDispatchQueue(stream, queue)
@@ -78,41 +81,55 @@ struct FileChanges {
             FSEventStreamRelease(stream)
         }
 
-        /// Everything since the last call. Nil if that isn't known for sure.
+        /// What changed since the last call, and up to which event that is everything. If it `isBehind`, there was more
+        /// than macOS could tell, and it takes a new watch since that event to know the rest. Nil if that isn't possible.
         ///
         /// Changes arrive a little late, so this makes one itself and waits until that has arrived.
-        func news(timeout: Duration = .seconds(15)) -> FileChanges? {
+        func news(timeout: Duration = .seconds(15)) -> (changes: FileChanges, until: FSEventStreamEventId, isBehind: Bool)? {
+            let now = FileChanges.now
             let file = marker.appendingPathComponent(".changes-" + UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: file) }
             guard !isBroken, (try? Data().write(to: file)) != nil else { isBroken = true; return nil }
             let name = RawPath(file.lastPathComponent), start = ContinuousClock.now
             while start.duration(to: .now) < timeout {
                 FSEventStreamFlushSync(stream)
-                if let (news, isComplete) = queue.sync(execute: { listener.take(after: name) }) { return isComplete ? news : nil }
+                if let news = queue.sync(execute: { listener.take(after: name) }) {
+                    if !news.isBehind { known = now }
+                    return news.isComplete ? (news.changes, known, news.isBehind) : nil
+                }
                 usleep(5000)
             }
-            isBroken = true
+            // The history may only be too long.
+            isBroken = queue.sync { listener.hasHistory }
             return nil
         }
     }
 
     private final class Listener {
+        private let start: FSEventStreamEventId
         private let onMany: () -> Void
         private var changes = FileChanges()
         private var markers: Set<RawPath> = []
-        private var isComplete = true, hasHistory = false
+        private var isComplete = true, isBehind = false
+        private(set) var hasHistory = false
 
-        init(_ onMany: @escaping () -> Void) { self.onMany = onMany }
+        init(since start: FSEventStreamEventId, _ onMany: @escaping () -> Void) { self.start = start; self.onMany = onMany }
 
-        func take(after marker: RawPath) -> (FileChanges, isComplete: Bool)? {
-            guard hasHistory && markers.contains(marker) else { return nil }
+        func take(after marker: RawPath) -> (changes: FileChanges, isComplete: Bool, isBehind: Bool)? {
+            guard hasHistory && (isBehind || markers.contains(marker)) else { return nil }
             defer { changes = FileChanges(); markers = [] }
-            return (changes, isComplete)
+            return (changes, isComplete, isBehind)
         }
 
-        func add(_ name: UnsafePointer<CChar>, _ flags: Int) {
+        func add(_ name: UnsafePointer<CChar>, _ flags: Int, _ event: FSEventStreamEventId) {
             func has(_ flag: Int) -> Bool { flags & flag != 0 }
             if has(kFSEventStreamEventFlagHistoryDone) { hasHistory = true; return }
+            // macOS drops new changes for someone who is slow to take them, such as during a long history.
+            // It has them in the history from then on.
+            if has(kFSEventStreamEventFlagUserDropped), !has(kFSEventStreamEventFlagKernelDropped), event > start {
+                if !isBehind { isBehind = true; onMany() }
+                return
+            }
             var path = RawPath(name)
             if path.count > 1, path.last == slash { path.removeLast() }
             if has(kFSEventStreamEventFlagEventIdsWrapped) || path.count == 1 { isComplete = false }
