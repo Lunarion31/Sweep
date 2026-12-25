@@ -93,7 +93,7 @@ final class SmartCleanup {
     }
 
     /// Sends the list to the AI in batches and replaces each rule-based verdict with its answer.
-    func ask(names: Bool) {
+    func ask(names: Bool, provider: ReviewProvider) {
         guard !asking, !items.isEmpty else { return }
         asking = true; error = nil
         let batches = stride(from: 0, to: items.count, by: 35).map { Array(items[$0..<min($0 + 35, items.count)]) }
@@ -110,7 +110,7 @@ final class SmartCleanup {
                             let reply = try await AIReview.complete(
                                 system: Triage.prompt,
                                 facts: Triage.payload(batch, names: names, installed: names ? installed : []),
-                                paths: batch.map(\.path), maxTokens: 2200)
+                                paths: batch.map(\.path), maxTokens: 2200, provider: provider)
                             return Triage.apply(reply, to: batch)
                         } catch {
                             await MainActor.run { self?.error = error.localizedDescription }
@@ -157,6 +157,7 @@ final class SmartCleanup {
 // MARK: - View
 
 struct SmartCleanupView: View {
+    @AppStorage("reviewProvider") private var provider: ReviewProvider = .openRouter
     @Environment(AppState.self) var state
     @AppStorage("triageNames") private var names = true
     @State private var keySaved = false
@@ -191,7 +192,7 @@ struct SmartCleanupView: View {
             model.scan(files)
             return true
         } isTargeted: { dropping = $0 }
-        .onAppear { keySaved = (try? ReviewKey.read()) != nil }
+        .onChange(of: provider, initial: true) { _, _ in keySaved = (try? ReviewKey.read(provider)) != nil }
     }
 
     private var results: some View {
@@ -213,11 +214,11 @@ struct SmartCleanupView: View {
                 } else if keySaved {
                     Toggle("Send names", isOn: $names).toggleStyle(.checkbox).font(uiFont(12))
                         .help("Send file names and folders to the AI. Without them it sees only types, sizes and dates.")
-                    Button("Ask an AI", systemImage: "sparkles") { model.ask(names: names) }
+                    Button("Ask \(provider.rawValue)", systemImage: "sparkles") { model.ask(names: names, provider: provider) }
                         .buttonStyle(.sweep(.primary))
                 } else {
                     Button("Set up AI", systemImage: "sparkles") { state.showSettings = true }
-                        .help("Add an OpenRouter key in Settings to have an AI sort these.")
+                        .help("Add a \(provider.rawValue) key in Settings to have an AI sort these.")
                 }
                 Button("Rescan", systemImage: "arrow.clockwise") { model.scan() }
                     .buttonStyle(.sweep(.icon)).help("Rescan").disabled(model.asking)

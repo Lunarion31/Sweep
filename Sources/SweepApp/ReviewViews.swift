@@ -3,6 +3,7 @@ import SweepCore
 import QuickLook
 
 struct SmartSettings: View {
+    @AppStorage("reviewProvider") private var provider: ReviewProvider = .openRouter
     @AppStorage("smartRemovals") private var enabled = true
     @AppStorage("nvidiaReviews") private var cloud = false
     @State private var input = ""
@@ -21,25 +22,36 @@ struct SmartSettings: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Ask an AI").font(uiFont(13, .semibold))
-                        Text("Get a second opinion through OpenRouter. Nothing is sent until you click Ask an AI.")
+                        Text("Get a second opinion through \(provider.rawValue). Nothing is sent until you click Ask an AI.")
                             .foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     Toggle("Ask an AI", isOn: $cloud).labelsHidden()
                 }
                 if cloud {
+                    Picker("Provider", selection: $provider) {
+                        ForEach(ReviewProvider.allCases, id: \.self) { choice in
+                            Text(choice.rawValue).tag(choice)
+                        }
+                    }
+                    .onChange(of: provider) { _, _ in
+                        input = ""
+                        issue = nil
+                        saved = false
+                        do { saved = try ReviewKey.read(provider) != nil } catch { issue = error.localizedDescription }
+                    }
                     HStack {
-                        SecureField(saved ? "Replace API key" : "OpenRouter API key", text: $input)
+                        SecureField(saved ? "Replace API key" : "\(provider.rawValue) API key", text: $input)
                             .textFieldStyle(.roundedBorder)
                         Button(saved ? "Replace" : "Save key") {
                             do {
-                                try ReviewKey.save(input)
+                                try ReviewKey.save(input, for: provider)
                                 input = ""
                                 saved = true
                                 issue = nil
                             } catch { issue = error.localizedDescription }
                         }.disabled(input.isEmpty)
-                        Link("Get API key ↗", destination: URL(string: "https://openrouter.ai/keys")!)
+                        Link("Get API key ↗", destination: provider.keysPage)
                     }
                     Text("You can preview what you’ll share. File contents and full paths stay on your Mac.")
                         .foregroundStyle(Theme.text2)
@@ -53,7 +65,7 @@ struct SmartSettings: View {
                     Spacer()
                     Button("Remove key") {
                         do {
-                            try ReviewKey.remove()
+                            try ReviewKey.remove(provider)
                             saved = false
                             cloud = false
                             input = ""
@@ -66,7 +78,7 @@ struct SmartSettings: View {
         }
         .font(uiFont(12)).toggleStyle(.switch).settingsCard()
         .onAppear {
-            do { saved = try ReviewKey.read() != nil } catch { issue = error.localizedDescription }
+            do { saved = try ReviewKey.read(provider) != nil } catch { issue = error.localizedDescription }
         }
         .onChange(of: cloud) { _, _ in input = "" }
         .onChange(of: enabled) { _, _ in input = "" }
@@ -92,6 +104,7 @@ struct ReviewButton: View {
 }
 
 private struct ReviewSheet: View {
+    @AppStorage("reviewProvider") private var provider: ReviewProvider = .openRouter
     let file: FoundFile
     let duplicate: Bool
     let context: FileContext
@@ -140,7 +153,7 @@ private struct ReviewSheet: View {
                         } else if job != nil {
                             HStack { ProgressView().controlSize(.small); Text("Reviewing metadata…") }
                         } else {
-                            Button("Ask an AI", systemImage: "sparkles", action: ask).buttonStyle(.sweep(.primary))
+                            Button("Ask \(provider.rawValue)", systemImage: "sparkles", action: ask).buttonStyle(.sweep(.primary))
                         }
                         if let issue { Text(issue).foregroundStyle(Theme.review) }
                     }
@@ -164,7 +177,7 @@ private struct ReviewSheet: View {
         job = Task {
             defer { job = nil }
             do {
-                result = try await AIReview.review(facts: payload, path: file.path)
+                result = try await AIReview.review(facts: payload, path: file.path, provider: provider)
             } catch {
                 issue = (error as? ReviewError ?? .unavailable).localizedDescription
             }

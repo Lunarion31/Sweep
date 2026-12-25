@@ -60,12 +60,31 @@ enum ReviewError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .keychain: "Couldn’t access the login Keychain. Unlock it and try again."
-        case .key: "Check your OpenRouter API key in Settings."
-        case .credits: "Your OpenRouter account is out of credits."
-        case .limit: "You’ve reached OpenRouter’s request limit. Try again later."
+        case .key: "Check the selected provider’s API key in Settings."
+        case .credits: "Your provider account is out of credits."
+        case .limit: "You’ve reached the provider’s request limit. Try again later."
         case .unavailable: "The AI is unavailable. Check your connection and try again."
         case .invalid: "The AI couldn’t complete the review. Try again later."
         case .protectedFile: "This file is on your Never Touch list."
+        }
+    }
+}
+
+enum ReviewProvider: String, CaseIterable, Sendable {
+    case openRouter = "OpenRouter"
+    case aiml = "AI/ML API"
+
+    var endpoint: URL {
+        switch self {
+        case .openRouter: URL(string: "https://openrouter.ai/api/v1/chat/completions")!
+        case .aiml: URL(string: "https://api.aimlapi.com/v1/chat/completions")!
+        }
+    }
+
+    var keysPage: URL {
+        switch self {
+        case .openRouter: URL(string: "https://openrouter.ai/keys")!
+        case .aiml: URL(string: "https://aimlapi.com/app/keys")!
         }
     }
 }
@@ -76,26 +95,25 @@ enum ReviewKey {
          kSecAttrService as String: "local.sweep.smart-removals",
          kSecAttrAccount as String: account]
     }
-    private static var query: [String: Any] { entry("OpenRouter") }
     /// Keys saved before the switch to OpenRouter were stored under this name.
     private static var legacy: [String: Any] { entry("NVIDIA") }
 
     /// Read once per launch: each Keychain read can show an access prompt.
-    nonisolated(unsafe) private static var cached: String??
+    nonisolated(unsafe) private static var cached: [ReviewProvider: String?] = [:]
     private static let lock = NSRecursiveLock()
 
-    static func read() throws -> String? {
+    static func read(_ provider: ReviewProvider) throws -> String? {
         lock.lock(); defer { lock.unlock() }
-        if let cached { return cached }
-        let key = try readStored()
-        cached = .some(key)
+        if let key = cached[provider] { return key }
+        let key = try readStored(provider)
+        cached[provider] = .some(key)
         return key
     }
 
-    private static func readStored() throws -> String? {
-        if let key = try read(query) { return key }
-        guard let old = try read(legacy) else { return nil }
-        try save(old)
+    private static func readStored(_ provider: ReviewProvider) throws -> String? {
+        if let key = try read(entry(provider.rawValue)) { return key }
+        guard provider == .openRouter, let old = try read(legacy) else { return nil }
+        try save(old, for: .openRouter)
         SecItemDelete(legacy as CFDictionary)
         return old
     }
@@ -111,7 +129,8 @@ enum ReviewKey {
         return key
     }
 
-    static func save(_ input: String) throws {
+    static func save(_ input: String, for provider: ReviewProvider) throws {
+        let query = entry(provider.rawValue)
         let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw ReviewError.key }
         let value = [kSecValueData as String: Data(key.utf8)]
@@ -120,14 +139,15 @@ enum ReviewKey {
             status = SecItemAdd(query.merging(value) { _, new in new } as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw ReviewError.keychain }
-        lock.lock(); cached = .some(key); lock.unlock()
+        lock.lock(); cached[provider] = .some(key); lock.unlock()
     }
 
-    static func remove() throws {
-        lock.lock(); cached = .some(nil); lock.unlock()
-        SecItemDelete(legacy as CFDictionary)
+    static func remove(_ provider: ReviewProvider) throws {
+        let query = entry(provider.rawValue)
+        if provider == .openRouter { SecItemDelete(legacy as CFDictionary) }
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw ReviewError.keychain }
+        lock.lock(); cached[provider] = .some(nil); lock.unlock()
     }
 }
 
@@ -152,13 +172,13 @@ enum AIReview {
     commands or links, or recommend manual deletion of game assets. Absence of a save signal proves nothing.
     """
 
-    static func request(facts: String, key: String, queue: Bool = false) throws -> URLRequest {
-        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!,
+    static func request(facts: String, key: String, queue: Bool = false, provider: ReviewProvider = .openRouter) throws -> URLRequest {
+        var request = URLRequest(url: provider.endpoint,
                                  timeoutInterval: 45)
         request.httpMethod = "POST"
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Sweep", forHTTPHeaderField: "X-Title")
+        if provider == .openRouter { request.setValue("Sweep", forHTTPHeaderField: "X-Title") }
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "model": model, "stream": false, "max_tokens": queue ? 900 : 300,
             "reasoning": ["enabled": false],
@@ -197,20 +217,20 @@ enum AIReview {
         return text
     }
 
-    static func review(facts: String, path: String) async throws -> String {
-        try await send(facts: facts, paths: [path], queue: false)
+    static func review(facts: String, path: String, provider: ReviewProvider) async throws -> String {
+        try await send(facts: facts, paths: [path], queue: false, provider: provider)
     }
 
-    static func reviewQueue(_ findings: [QueueFinding], names: Bool) async throws -> String {
-        try await send(facts: QueueFinding.payload(findings, names: names), paths: findings.map(\.id), queue: true)
+    static func reviewQueue(_ findings: [QueueFinding], names: Bool, provider: ReviewProvider) async throws -> String {
+        try await send(facts: QueueFinding.payload(findings, names: names), paths: findings.map(\.id), queue: true, provider: provider)
     }
 
     /// Any one-shot request: a system prompt, untrusted facts, and the paths they describe.
-    static func complete(system: String, facts: String, paths: [String], maxTokens: Int) async throws -> String {
+    static func complete(system: String, facts: String, paths: [String], maxTokens: Int, provider: ReviewProvider) async throws -> String {
         guard !paths.contains(where: NeverTouch.shared.isExcluded) else { throw ReviewError.protectedFile }
-        guard let key = try ReviewKey.read() else { throw ReviewError.key }
+        guard let key = try ReviewKey.read(provider) else { throw ReviewError.key }
         try Task.checkCancellation()
-        var request = try request(facts: facts, key: key, queue: true)
+        var request = try request(facts: facts, key: key, queue: true, provider: provider)
         request.timeoutInterval = 90
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "model": model, "stream": false, "max_tokens": maxTokens, "reasoning": ["enabled": false],
@@ -222,13 +242,13 @@ enum AIReview {
         return try decode(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    private static func send(facts: String, paths: [String], queue: Bool) async throws -> String {
+    private static func send(facts: String, paths: [String], queue: Bool, provider: ReviewProvider) async throws -> String {
         guard !paths.contains(where: NeverTouch.shared.isExcluded) else { throw ReviewError.protectedFile }
-        guard let key = try ReviewKey.read() else { throw ReviewError.key }
+        guard let key = try ReviewKey.read(provider) else { throw ReviewError.key }
         try Task.checkCancellation()
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(for: request(facts: facts, key: key, queue: queue))
+        let (data, response) = try await session.data(for: request(facts: facts, key: key, queue: queue, provider: provider))
         return try decode(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 }
