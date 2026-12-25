@@ -2,6 +2,7 @@ import SwiftUI
 import SweepCore
 
 struct AskSweepSheet: View {
+    @AppStorage("reviewProvider") private var provider: ReviewProvider = .openRouter
     let entry: FolderEntry
     @Environment(\.dismiss) private var dismiss
     @AppStorage("smartRemovals") private var enabled = true
@@ -29,7 +30,7 @@ struct AskSweepSheet: View {
                 }.card()
                 Text("Sweep uses names and file types only. It can make mistakes.").foregroundStyle(Theme.text2)
             } else if let outline {
-                Text("Review what you’ll share with OpenRouter and the model provider. Names can reveal private information. File contents and full paths stay on your Mac.")
+                Text("Review what you’ll share with \(provider.rawValue) and the model provider. Names can reveal private information. File contents and full paths stay on your Mac.")
                     .foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
                 ScrollView {
                     Text(verbatim: outline.facts).font(mono(12)).textSelection(.enabled)
@@ -42,7 +43,7 @@ struct AskSweepSheet: View {
                         ProgressView().controlSize(.small)
                         Text("Asking Sweep…")
                     } else {
-                        Button("Send to OpenRouter", systemImage: "sparkles") {
+                        Button("Send to \(provider.rawValue)", systemImage: "sparkles") {
                             issue = nil
                             sending = true
                         }.buttonStyle(.sweep(.primary)).disabled(!enabled || !cloud)
@@ -73,7 +74,7 @@ struct AskSweepSheet: View {
             defer { sending = false }
             do {
                 answer = try await AIReview.complete(system: ItemOutline.prompt, facts: outline.facts,
-                                                     paths: outline.paths, maxTokens: 200)
+                                                     paths: outline.paths, maxTokens: 200, provider: provider)
             } catch {
                 if !Task.isCancelled { issue = error.localizedDescription }
             }

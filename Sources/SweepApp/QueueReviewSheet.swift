@@ -2,6 +2,7 @@ import SwiftUI
 import SweepCore
 
 struct QueueReviewSheet: View {
+    @AppStorage("reviewProvider") private var provider: ReviewProvider = .openRouter
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @AppStorage("nvidiaReviews") private var cloud = false
@@ -87,7 +88,7 @@ struct QueueReviewSheet: View {
             guard asking, let findings, cloud, reviewed == targets else { return }
             let snapshot = reviewed
             do {
-                let text = try await AIReview.reviewQueue(findings, names: includeNames)
+                let text = try await AIReview.reviewQueue(findings, names: includeNames, provider: provider)
                 guard !Task.isCancelled, snapshot == targets else { return }
                 answer = text
             } catch {
@@ -108,13 +109,13 @@ struct QueueReviewSheet: View {
     private func aiPanel(_ items: [QueueFinding]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("AI review", systemImage: "sparkles").font(uiFont(13, .semibold))
+                Label("AI review via \(provider.rawValue)", systemImage: "sparkles").font(uiFont(13, .semibold))
                 Spacer()
                 if asking {
                     ProgressView().controlSize(.small)
                     Button("Stop") { asking = false }
                 } else if answer == nil {
-                    Button("Ask an AI", systemImage: "sparkles") {
+                    Button("Ask \(provider.rawValue)", systemImage: "sparkles") {
                         issue = nil
                         expanded = false
                         acknowledged = false
