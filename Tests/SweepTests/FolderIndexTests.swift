@@ -169,6 +169,38 @@ final class FolderIndexTests: XCTestCase {
         check([link.appendingPathComponent("a")])
     }
 
+    /// Another disk is only remembered as long as it stays there.
+    func testFollowsMountedDisks() throws {
+        func hdiutil(_ arguments: String...) throws -> Bool {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+            process.arguments = arguments + ["-quiet"]
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        }
+        let image = root.appendingPathComponent("disk.sparseimage").path, disk = top.appendingPathComponent("disk")
+        try write("disk/below", 300_000)
+        check([top])
+        guard try hdiutil("create", "-size", "20m", "-fs", "APFS", "-type", "SPARSE", image) else { throw XCTSkip("Can't make a disk image") }
+        for start in 1...2 {
+            guard try hdiutil("attach", image, "-mountpoint", disk.path, "-nobrowse") else { throw XCTSkip("Can't mount a disk image") }
+            defer { _ = try? hdiutil("detach", disk.path, "-force") }
+            try write("disk/a/file", 100_000 * start)
+            check([top])
+            XCTAssertTrue(try isRemembered("disk/a"))
+            try write("disk/a/more", 1_200_000 * start)
+            XCTAssertFalse(try isRemembered("disk/a"))
+            check([top])
+            index.save()
+            index = newIndex()
+            XCTAssertFalse(try isRemembered("disk/a"))
+            check([top])
+            XCTAssertTrue(try hdiutil("detach", disk.path, "-force"))
+            check([top])
+        }
+    }
+
     /// Scans that run at the same time, while files change.
     func testScansAtTheSameTime() throws {
         for i in 0..<400 { try write("a\(i % 4)/b\(i % 20)/c\(i)/file", 1000 * i) }
